@@ -44,6 +44,11 @@ rosteriq:
     seed:
       enabled: ${ROSTERIQ_DEMO_SEED_ENABLED:false}
       anchor-date: ${ROSTERIQ_DEMO_SEED_ANCHOR_DATE:}
+  admin:
+    bootstrap:
+      enabled: ${ROSTERIQ_ADMIN_BOOTSTRAP_ENABLED:false}
+      username: ${ROSTERIQ_ADMIN_USERNAME:}
+      password: ${ROSTERIQ_ADMIN_PASSWORD:}
 
 security:
   jwt:
