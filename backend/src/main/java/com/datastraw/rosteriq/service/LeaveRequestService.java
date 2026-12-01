@@ -14,6 +14,7 @@ import com.datastraw.rosteriq.exception.DuplicateResourceException;
 import com.datastraw.rosteriq.dto.LeaveRequestDto.Request;
 import com.datastraw.rosteriq.dto.LeaveRequestDto.Response;
 import com.datastraw.rosteriq.repository.LeaveRequestRepository;
+import com.datastraw.rosteriq.repository.LeaveSpecifications;
 import com.datastraw.rosteriq.security.AccountIdentity;
 
 @Service
@@ -47,7 +48,7 @@ public class LeaveRequestService {
         if (employeeId != null) {
             AccountIdentity.current().checkEmployee(records.get(Employee.class, employeeId));
         }
-        return repository.searchLeaves(employeeId, status, page).map(Response::from);
+        return repository.findAll(LeaveSpecifications.filter(employeeId, status), page).map(Response::from);
     }
 
     public Response get(UUID id) {

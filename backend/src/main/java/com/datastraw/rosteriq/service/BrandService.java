@@ -11,6 +11,7 @@ import com.datastraw.rosteriq.entity.enums.BrandStatus;
 import com.datastraw.rosteriq.dto.BrandDto.Request;
 import com.datastraw.rosteriq.dto.BrandDto.Response;
 import com.datastraw.rosteriq.repository.BrandRepository;
+import com.datastraw.rosteriq.repository.BrandSpecifications;
 
 @Service
 @Transactional(readOnly = true)
@@ -41,7 +42,7 @@ public class BrandService {
     }
 
     public Page<Response> list(BrandStatus status, String search, Pageable page) {
-        return repository.searchBrands(status, Records.search(search), page).map(Response::from);
+        return repository.findAll(BrandSpecifications.filter(status, Records.search(search)), page).map(Response::from);
     }
 
     public Response get(UUID id) {

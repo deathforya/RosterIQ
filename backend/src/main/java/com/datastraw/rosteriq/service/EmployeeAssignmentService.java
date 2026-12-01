@@ -17,6 +17,7 @@ import com.datastraw.rosteriq.exception.BusinessValidationException;
 import com.datastraw.rosteriq.exception.DuplicateResourceException;
 import com.datastraw.rosteriq.dto.EmployeeAssignmentDto.Request;
 import com.datastraw.rosteriq.dto.EmployeeAssignmentDto.Response;
+import com.datastraw.rosteriq.repository.AssignmentSpecifications;
 import com.datastraw.rosteriq.repository.EmployeeAssignmentRepository;
 import com.datastraw.rosteriq.security.AccountIdentity;
 
@@ -76,7 +77,7 @@ public class EmployeeAssignmentService {
         if (employeeId != null) {
             AccountIdentity.current().checkEmployee(records.get(Employee.class, employeeId));
         }
-        return repository.searchAssignments(employeeId, brandId, status, page).map(Response::from);
+        return repository.findAll(AssignmentSpecifications.filter(employeeId, brandId, status), page).map(Response::from);
     }
 
     public Response get(UUID id) {

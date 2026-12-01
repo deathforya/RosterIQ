@@ -13,6 +13,7 @@ import com.datastraw.rosteriq.dto.PodDto.Lead;
 import com.datastraw.rosteriq.dto.PodDto.Request;
 import com.datastraw.rosteriq.dto.PodDto.Response;
 import com.datastraw.rosteriq.repository.PodRepository;
+import com.datastraw.rosteriq.repository.PodSpecifications;
 import com.datastraw.rosteriq.security.AccountIdentity;
 
 @Service
@@ -43,7 +44,7 @@ public class PodService {
     }
 
     public Page<Response> list(String search, Pageable page) {
-        return repository.searchPods(Records.search(search), page).map(Response::from);
+        return repository.findAll(PodSpecifications.filter(Records.search(search)), page).map(Response::from);
     }
 
     public Response get(UUID id) {

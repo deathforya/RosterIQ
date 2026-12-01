@@ -11,6 +11,7 @@ import com.datastraw.rosteriq.entity.enums.ProcessStatus;
 import com.datastraw.rosteriq.dto.OperationalProcessDto.Request;
 import com.datastraw.rosteriq.dto.OperationalProcessDto.Response;
 import com.datastraw.rosteriq.repository.OperationalProcessRepository;
+import com.datastraw.rosteriq.repository.ProcessSpecifications;
 
 @Service
 @Transactional(readOnly = true)
@@ -41,7 +42,7 @@ public class OperationalProcessService {
     }
 
     public Page<Response> list(ProcessStatus status, String search, Pageable page) {
-        return repository.searchProcesses(status, Records.search(search), page).map(Response::from);
+        return repository.findAll(ProcessSpecifications.filter(status, Records.search(search)), page).map(Response::from);
     }
 
     public Response get(UUID id) {

@@ -190,9 +190,12 @@ export function Dialog({ title, description, onClose, children, busy = false }) 
 
   useEffect(() => {
     const element = ref.current
+    const previousOverflow = document.body.style.overflow
     if (element && !element.open) element.showModal()
+    document.body.style.overflow = 'hidden'
     return () => {
       window.clearTimeout(timer.current)
+      document.body.style.overflow = previousOverflow
       if (element?.open) element.close()
     }
   }, [])
@@ -210,6 +213,10 @@ export function Dialog({ title, description, onClose, children, busy = false }) 
       className={`dialog ${closing ? 'closing' : ''}`.trim()}
       aria-labelledby={headingId}
       aria-describedby={description ? descriptionId : undefined}
+      aria-modal="true"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) requestClose()
+      }}
       onCancel={(event) => {
         event.preventDefault()
         requestClose()

@@ -30,6 +30,7 @@ import com.datastraw.rosteriq.repository.OperationalProcessRepository;
 import com.datastraw.rosteriq.repository.RosterEntryRepository;
 import com.datastraw.rosteriq.repository.RosterIssueRepository;
 import com.datastraw.rosteriq.repository.RosterRepository;
+import com.datastraw.rosteriq.repository.RosterSpecifications;
 import com.datastraw.rosteriq.scheduling.model.SchedulingFeasibilityResult;
 import com.datastraw.rosteriq.scheduling.service.MonthlyRosterGenerationService;
 import com.datastraw.rosteriq.scheduling.service.MonthlyRosterGenerationService.RosterGenerationResult;
@@ -72,7 +73,7 @@ public class RosterService {
 
     public Page<RosterDto.Response> list(Integer month, Integer year, UUID brandId, UUID podId,
             RosterStatus status, Pageable pageable) {
-        return rosterRepository.search(month, year, brandId, podId, status, pageable).map(this::toResponse);
+        return rosterRepository.findAll(RosterSpecifications.filter(month, year, brandId, podId, status), pageable).map(this::toResponse);
     }
 
     public RosterDto.Response get(UUID id) {

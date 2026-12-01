@@ -12,6 +12,7 @@ import com.datastraw.rosteriq.entity.PublicHoliday;
 import com.datastraw.rosteriq.exception.DuplicateResourceException;
 import com.datastraw.rosteriq.dto.PublicHolidayDto.Request;
 import com.datastraw.rosteriq.dto.PublicHolidayDto.Response;
+import com.datastraw.rosteriq.repository.HolidaySpecifications;
 import com.datastraw.rosteriq.repository.PublicHolidayRepository;
 
 @Service
@@ -49,7 +50,7 @@ public class PublicHolidayService {
 
     public Page<Response> list(LocalDate fromDate, LocalDate toDate, String region, Pageable page) {
         Records.period(fromDate, toDate);
-        return repository.searchHolidays(fromDate, toDate, normalizeRegion(region), page).map(Response::from);
+        return repository.findAll(HolidaySpecifications.filter(fromDate, toDate, normalizeRegion(region)), page).map(Response::from);
     }
 
     public Response get(UUID id) {

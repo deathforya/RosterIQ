@@ -11,10 +11,10 @@ const groups = [
 ]
 
 export default function Sidebar() {
-  const { isOpen, close } = useSidebar()
+  const { isOpen, collapsed, close } = useSidebar()
 
   return (
-    <aside id="sidebar" className={`sidebar ${isOpen ? 'open' : ''}`}>
+    <aside id="sidebar" className={`sidebar ${isOpen ? 'open' : ''} ${collapsed ? 'collapsed' : ''}`.trim()}>
       <div className="side-brand">
         <Brand />
         <button className="icon-btn mobile" aria-label="Close navigation" title="Close navigation" onClick={close}>
@@ -27,9 +27,9 @@ export default function Sidebar() {
           <section key={group}>
             <h2>{group}</h2>
             {items.map(({ label, path, icon: Icon }) => (
-              <NavLink key={path} onClick={close} to={path}>
+              <NavLink key={path} onClick={close} to={path} title={label}>
                 <Icon size={17} aria-hidden="true" />
-                {label}
+                <span className="nav-label">{label}</span>
               </NavLink>
             ))}
           </section>

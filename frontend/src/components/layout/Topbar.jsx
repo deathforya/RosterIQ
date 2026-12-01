@@ -6,17 +6,24 @@ import { label } from '../../utils/format.js'
 
 export default function Topbar({ title }) {
   const { user } = useAuth()
-  const { toggle, isOpen } = useSidebar()
+  const { toggle, toggleCollapsed, isOpen, collapsed } = useSidebar()
+  const desktop = window.matchMedia('(min-width: 921px)').matches
+  const expanded = desktop ? !collapsed : isOpen
+
+  function handleToggle() {
+    if (desktop) toggleCollapsed()
+    else toggle()
+  }
 
   return (
     <header className="topbar">
       <button
-        className="icon-btn mobile"
-        onClick={toggle}
+        className="icon-btn nav-toggle"
+        onClick={handleToggle}
         aria-controls="sidebar"
-        aria-expanded={isOpen}
-        aria-label="Open navigation"
-        title="Open navigation"
+        aria-expanded={expanded}
+        aria-label={expanded ? 'Collapse navigation' : 'Open navigation'}
+        title={expanded ? 'Collapse navigation' : 'Open navigation'}
       >
         <Menu size={19} />
       </button>

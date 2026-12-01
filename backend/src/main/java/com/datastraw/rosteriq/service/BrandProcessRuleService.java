@@ -13,6 +13,7 @@ import com.datastraw.rosteriq.exception.DuplicateResourceException;
 import com.datastraw.rosteriq.dto.BrandProcessRuleDto.Request;
 import com.datastraw.rosteriq.dto.BrandProcessRuleDto.Response;
 import com.datastraw.rosteriq.repository.BrandProcessRuleRepository;
+import com.datastraw.rosteriq.repository.RuleSpecifications;
 
 @Service
 @Transactional(readOnly = true)
@@ -55,7 +56,7 @@ public class BrandProcessRuleService {
     }
 
     public Page<Response> list(UUID brandId, Boolean active, Pageable page) {
-        return repository.searchRules(brandId, active, page).map(Response::from);
+        return repository.findAll(RuleSpecifications.filter(brandId, active), page).map(Response::from);
     }
 
     public Response get(UUID id) {

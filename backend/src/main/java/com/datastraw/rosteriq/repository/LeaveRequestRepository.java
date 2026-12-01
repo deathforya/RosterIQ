@@ -8,13 +8,14 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.datastraw.rosteriq.entity.LeaveRequest;
 import com.datastraw.rosteriq.entity.enums.LeaveStatus;
 
-public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, UUID> {
+public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, UUID>, JpaSpecificationExecutor<LeaveRequest> {
 
     @EntityGraph(attributePaths = "employee")
     List<LeaveRequest> findByEmployeeId(UUID employeeId);
@@ -46,15 +47,4 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, UUID
             @Param("status") LeaveStatus status,
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate);
-
-    @EntityGraph(attributePaths = "employee")
-    @Query("""
-            SELECT leaveRequest FROM LeaveRequest leaveRequest
-            WHERE (:employeeId IS NULL OR leaveRequest.employee.id = :employeeId)
-              AND (:status IS NULL OR leaveRequest.status = :status)
-            """)
-    Page<LeaveRequest> searchLeaves(
-            @Param("employeeId") UUID employeeId,
-            @Param("status") LeaveStatus status,
-            Pageable pageable);
 }

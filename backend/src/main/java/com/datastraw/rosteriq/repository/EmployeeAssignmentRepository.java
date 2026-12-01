@@ -9,13 +9,14 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.datastraw.rosteriq.entity.EmployeeAssignment;
 import com.datastraw.rosteriq.entity.enums.AssignmentStatus;
 
-public interface EmployeeAssignmentRepository extends JpaRepository<EmployeeAssignment, UUID> {
+public interface EmployeeAssignmentRepository extends JpaRepository<EmployeeAssignment, UUID>, JpaSpecificationExecutor<EmployeeAssignment> {
 
     @Query("""
             select count(a) > 0 from EmployeeAssignment a
@@ -57,19 +58,6 @@ public interface EmployeeAssignmentRepository extends JpaRepository<EmployeeAssi
             @Param("employeeId") UUID employeeId,
             @Param("status") AssignmentStatus status,
             @Param("asOfDate") LocalDate asOfDate);
-
-    @EntityGraph(attributePaths = {"employee", "brand", "operationalProcess"})
-    @Query("""
-            SELECT assignment FROM EmployeeAssignment assignment
-            WHERE (:employeeId IS NULL OR assignment.employee.id = :employeeId)
-              AND (:brandId IS NULL OR assignment.brand.id = :brandId)
-              AND (:status IS NULL OR assignment.status = :status)
-            """)
-    Page<EmployeeAssignment> searchAssignments(
-            @Param("employeeId") UUID employeeId,
-            @Param("brandId") UUID brandId,
-            @Param("status") AssignmentStatus status,
-            Pageable pageable);
 
     Optional<EmployeeAssignment>
             findByEmployeeIdAndBrandIdAndOperationalProcessIdAndStatusAndEffectiveFromAndEffectiveTo(

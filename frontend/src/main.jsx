@@ -7,6 +7,11 @@ import { AuthProvider } from './context/AuthContext.jsx'
 import { SidebarProvider } from './context/SidebarProvider.jsx'
 import './index.css'
 
+const storedTheme = localStorage.getItem('rosteriq_theme')
+if (storedTheme === 'dark' || storedTheme === 'light') {
+  document.documentElement.dataset.theme = storedTheme
+}
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
