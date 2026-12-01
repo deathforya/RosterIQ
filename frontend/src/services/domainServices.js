@@ -40,10 +40,13 @@ export const leaveService = {
   approve: (id) => apiClient.patch(`${base}/leaves/${id}/approve`).then((r) => r.data),
   reject: (id) => apiClient.patch(`${base}/leaves/${id}/reject`).then((r) => r.data),
   cancel: (id) => apiClient.patch(`${base}/leaves/${id}/cancel`).then((r) => r.data),
-  byEmployee: (id) => apiClient.get(`${base}/leaves/employee/${id}`).then((r) => r.data),
+  byEmployee: (id, params) => apiClient.get(`${base}/leaves/employee/${id}`, { params }).then((r) => r.data),
 }
 
 export const holidayService = {
+  create: (body) => apiClient.post(`${base}/holidays`, body).then(r => r.data),
+  update: (id, body) => apiClient.put(`${base}/holidays/${id}`, body).then(r => r.data),
+  remove: (id) => apiClient.delete(`${base}/holidays/${id}`),
   list: (params) => apiClient.get(`${base}/holidays`, { params }).then((r) => r.data),
 }
 

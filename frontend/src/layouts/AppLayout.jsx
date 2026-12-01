@@ -1,33 +1,13 @@
-import { Outlet, useLocation } from 'react-router-dom'
-import { useSidebar } from '../hooks/useSidebar.js'
-import Sidebar from '../components/layout/Sidebar.jsx'
-import Topbar from '../components/layout/Topbar.jsx'
-import { navigation } from '../utils/navigation.js'
-
-export default function AppLayout() {
-  const { isOpen, close } = useSidebar()
-  const { pathname } = useLocation()
-  const currentPage = navigation.find((item) => item.path === pathname)
-
-  return (
-    <div className="min-h-screen bg-[#f6f7f9]">
-      <Sidebar />
-
-      {isOpen && (
-        <button
-          type="button"
-          aria-label="Close navigation"
-          className="fixed inset-0 z-30 bg-slate-900/30 lg:hidden"
-          onClick={close}
-        />
-      )}
-
-      <div className="lg:pl-[264px]">
-        <Topbar title={currentPage?.label ?? 'Not found'} />
-        <main className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-          <Outlet />
-        </main>
-      </div>
-    </div>
-  )
+import { Outlet,useLocation } from 'react-router-dom'
+import { useEffect } from 'react'
+import Sidebar from '../components/layout/Sidebar'
+import Topbar from '../components/layout/Topbar'
+import { useSidebar } from '../hooks/useSidebar'
+import { navigation } from '../utils/navigation'
+export default function AppLayout(){
+ const {isOpen,close}=useSidebar(),{pathname}=useLocation()
+ const title=navigation.find(n=>n.path===pathname)?.label||'Page not found'
+ useEffect(()=>{document.title=title+' · RosterIQ'},[title])
+ useEffect(()=>{if(!isOpen)return;const opener=document.activeElement;const first=document.querySelector('#sidebar button');first?.focus();function key(e){if(e.key==='Escape')close();if(e.key==='Tab'){const links=document.querySelectorAll('#sidebar button,#sidebar a');const last=links[links.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}window.addEventListener('keydown',key);return()=>{window.removeEventListener('keydown',key);opener?.focus()}},[isOpen,close])
+ return <div className="shell"><a href="#main" className="skip">Skip to content</a><Sidebar/>{isOpen&&<button tabIndex={-1} className="scrim" aria-label="Close navigation" onClick={close}/>}<div className="work"><Topbar title={title}/><main id="main" tabIndex={-1}><Outlet/></main></div></div>
 }

@@ -1,20 +1,65 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { rosterService, brandService, podService, processService, employeeService, assignmentService, weeklyOffService, leaveService, availabilityService } from '../services/domainServices'
+import { AlertTriangle, CheckCircle2, Filter } from 'lucide-react'
+import { useAuth } from '../hooks/useAuth.js'
+import {
+  assignmentService,
+  availabilityService,
+  brandService,
+  employeeService,
+  leaveService,
+  podService,
+  processService,
+  rosterService,
+  weeklyOffService,
+} from '../services/domainServices.js'
+import { CURRENT_MONTH, CURRENT_YEAR, label, period } from '../utils/format.js'
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmDialog,
+  Detail,
+  Empty,
+  Failure,
+  Field,
+  Header,
+  Loading,
+  Result,
+  Select,
+  Status,
+} from '../components/Workspace.jsx'
 
-const months = ['January','February','March','April','May','June','July','August','September','October','November','December']
+const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const views = ['company', 'pod', 'brand', 'process', 'employee']
 
 export default function RosterPage() {
+  const [params, setParams] = useSearchParams()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const canManage = user?.role === 'ADMIN' || user?.role === 'OPERATIONS_MANAGER'
+
   const [view, setView] = useState('company')
-  const [year, setYear] = useState(() => new Date().getFullYear())
-  const [month, setMonth] = useState(() => new Date().getMonth() + 1)
+  const [year, setYear] = useState(() => Number(params.get('year')) || CURRENT_YEAR)
+  const [month, setMonth] = useState(() => Number(params.get('month')) || CURRENT_MONTH)
   const [brandId, setBrandId] = useState('')
   const [podId, setPodId] = useState('')
   const [processId, setProcessId] = useState('')
   const [employeeId, setEmployeeId] = useState('')
-  const [selectedRosterId, setSelectedRosterId] = useState(null)
-  const qc = useQueryClient()
+  const [selectedRosterId, setSelectedRosterId] = useState(params.get('id') || null)
+  const [pendingEntry, setPendingEntry] = useState(null)
+
+  useEffect(() => {
+    setParams((current) => {
+      const next = new URLSearchParams(current)
+      next.set('month', String(month))
+      next.set('year', String(year))
+      if (selectedRosterId) next.set('id', selectedRosterId)
+      else next.delete('id')
+      return next
+    }, { replace: true })
+  }, [month, year, selectedRosterId, setParams])
 
   const brands = useQuery({ queryKey: ['brands'], queryFn: () => brandService.list({ size: 100 }) })
   const pods = useQuery({ queryKey: ['pods'], queryFn: () => podService.list({ size: 100 }) })
@@ -22,227 +67,390 @@ export default function RosterPage() {
   const employees = useQuery({ queryKey: ['employees'], queryFn: () => employeeService.list({ size: 200 }) })
 
   const listParams = {
-    month, year,
-    brandId: view === 'brand' ? (brandId || undefined) : undefined,
-    podId: view === 'pod' ? (podId || undefined) : undefined,
+    month,
+    year,
+    brandId: view === 'brand' ? brandId || undefined : undefined,
+    podId: view === 'pod' ? podId || undefined : undefined,
     size: 50,
   }
   const rosters = useQuery({ queryKey: ['rosters', listParams], queryFn: () => rosterService.list(listParams) })
-
-  const selectedRoster = rosters.data?.content?.find((r) => r.id === selectedRosterId) || rosters.data?.content?.[0]
-  const rosterId = selectedRoster?.id
+  const activeRoster = rosters.data?.content?.find((roster) => roster.id === selectedRosterId) || rosters.data?.content?.[0]
+  const rosterId = activeRoster?.id
 
   const entries = useQuery({
     queryKey: ['rosterEntries', rosterId],
     queryFn: () => rosterService.entries(rosterId, { size: 500 }),
-    enabled: !!rosterId,
+    enabled: Boolean(rosterId),
   })
-
   const conflicts = useQuery({
     queryKey: ['rosterConflicts', rosterId],
     queryFn: () => rosterService.conflicts(rosterId),
-    enabled: !!rosterId,
+    enabled: Boolean(rosterId),
   })
 
   const generate = useMutation({
-    mutationFn: () => rosterService.generate({ month, year, brandId: brandId || null, podId: podId || null, region: 'IN' }),
+    mutationFn: () => rosterService.generate({
+      month,
+      year,
+      brandId: brandId || null,
+      podId: podId || null,
+      region: 'IN',
+    }),
     onSuccess: (data) => {
       setSelectedRosterId(data.rosterId)
-      qc.invalidateQueries({ queryKey: ['rosters'] })
+      queryClient.invalidateQueries({ queryKey: ['rosters'] })
+      queryClient.invalidateQueries({ queryKey: ['rosterEntries', data.rosterId] })
+      queryClient.invalidateQueries({ queryKey: ['rosterConflicts', data.rosterId] })
     },
   })
 
   const validate = useMutation({
     mutationFn: () => rosterService.validate(rosterId),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['rosters'] })
-      qc.invalidateQueries({ queryKey: ['rosterConflicts', rosterId] })
+      queryClient.invalidateQueries({ queryKey: ['rosters'] })
+      queryClient.invalidateQueries({ queryKey: ['rosterEntries', rosterId] })
+      queryClient.invalidateQueries({ queryKey: ['rosterConflicts', rosterId] })
     },
   })
 
   const deleteEntry = useMutation({
     mutationFn: (entryId) => rosterService.deleteEntry(rosterId, entryId),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['rosterEntries', rosterId] })
-      qc.invalidateQueries({ queryKey: ['rosterConflicts', rosterId] })
+      queryClient.invalidateQueries({ queryKey: ['rosters'] })
+      queryClient.invalidateQueries({ queryKey: ['rosterEntries', rosterId] })
+      queryClient.invalidateQueries({ queryKey: ['rosterConflicts', rosterId] })
     },
   })
 
-  const daysInMonth = new Date(year, month, 0).getDate()
-  const dates = Array.from({ length: daysInMonth }, (_, i) => i + 1)
+  const calendarDays = useMemo(() => {
+    const count = new Date(year, month, 0).getDate()
+    return Array.from({ length: count }, (_, index) => {
+      const day = index + 1
+      const date = new Date(year, month - 1, day)
+      return {
+        day,
+        key: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+        weekend: date.getDay() === 0 || date.getDay() === 6,
+      }
+    })
+  }, [year, month])
 
   const filteredEntries = useMemo(() => {
     let list = entries.data?.content || []
-    if (view === 'process' && processId) list = list.filter((e) => e.processId === processId)
-    if (view === 'employee' && employeeId) list = list.filter((e) => e.employeeId === employeeId)
-    if (view === 'brand' && brandId) list = list.filter((e) => e.brandId === brandId)
-    if (view === 'pod' && podId) {
-      // entries don't carry pod; keep all for selected roster
-    }
+    if (view === 'process' && processId) list = list.filter((entry) => entry.processId === processId)
+    if (view === 'employee' && employeeId) list = list.filter((entry) => entry.employeeId === employeeId)
+    if (view === 'brand' && brandId) list = list.filter((entry) => entry.brandId === brandId)
     return list
-  }, [entries.data, view, processId, employeeId, brandId, podId])
+  }, [entries.data, view, processId, employeeId, brandId])
 
   const employeeRows = useMemo(() => {
-    const map = new Map()
-    for (const e of filteredEntries) {
-      if (!map.has(e.employeeId)) map.set(e.employeeId, { name: e.employeeName, cells: {} })
-      map.get(e.employeeId).cells[e.scheduledDate] = e
+    const rows = new Map()
+    for (const entry of filteredEntries) {
+      if (!rows.has(entry.employeeId)) {
+        rows.set(entry.employeeId, { id: entry.employeeId, name: entry.employeeName, cells: {} })
+      }
+      rows.get(entry.employeeId).cells[entry.scheduledDate] = entry
     }
-    return [...map.entries()]
+    return [...rows.values()]
   }, [filteredEntries])
 
-  const empDetail = useQuery({
+  const employeeDetail = useQuery({
     queryKey: ['employeeDetail', employeeId],
+    enabled: view === 'employee' && Boolean(employeeId),
     queryFn: async () => {
-      const emp = await employeeService.get(employeeId)
-      const assigns = await assignmentService.byEmployee(employeeId).catch(() => ({ content: [] }))
-      const offs = await weeklyOffService.byEmployee(employeeId).catch(() => ({ content: [] }))
-      const leaves = await leaveService.byEmployee(employeeId).catch(() => ({ content: [] }))
-      const avail = await availabilityService.byEmployee(employeeId).catch(() => ({ content: [] }))
-      return { emp, assigns, offs, leaves, avail }
+      const [employee, assignments, offs, leaves, availability] = await Promise.all([
+        employeeService.get(employeeId),
+        assignmentService.byEmployee(employeeId).catch(() => ({ content: [] })),
+        weeklyOffService.byEmployee(employeeId).catch(() => ({ content: [] })),
+        leaveService.byEmployee(employeeId).catch(() => ({ content: [] })),
+        availabilityService.byEmployee(employeeId).catch(() => ({ content: [] })),
+      ])
+      return { employee, assignments, offs, leaves, availability }
     },
-    enabled: view === 'employee' && !!employeeId,
   })
 
+  const hasConflicts = Boolean(conflicts.data?.length)
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        {views.map((v) => (
-          <button key={v} onClick={() => setView(v)}
-            className={`rounded-md border px-3 py-1.5 text-sm ${view === v ? 'bg-slate-900 text-white' : 'border-slate-300'}`}>
-            {v}
-          </button>
-        ))}
-      </div>
+    <>
+      <Header
+        title="Roster management"
+        description="Generate, review and validate workforce coverage by month and scope."
+      >
+        {canManage && (
+          <Button variant="primary" busy={generate.isPending} onClick={() => generate.mutate()}>
+            Generate roster
+          </Button>
+        )}
+      </Header>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <select className="rounded-md border border-slate-300 px-2 py-1 text-sm" value={month} onChange={(e) => setMonth(Number(e.target.value))}>
-          {months.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-        </select>
-        <input type="number" className="w-24 rounded-md border border-slate-300 px-2 py-1 text-sm" value={year} onChange={(e) => setYear(Number(e.target.value))} />
-
-        {view === 'brand' && (
-          <select className="rounded-md border border-slate-300 px-2 py-1 text-sm" value={brandId} onChange={(e) => setBrandId(e.target.value)}>
-            <option value="">Select brand</option>
-            {(brands.data?.content || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
-        )}
-        {view === 'pod' && (
-          <select className="rounded-md border border-slate-300 px-2 py-1 text-sm" value={podId} onChange={(e) => setPodId(e.target.value)}>
-            <option value="">Select pod</option>
-            {(pods.data?.content || []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        )}
-        {view === 'process' && (
-          <select className="rounded-md border border-slate-300 px-2 py-1 text-sm" value={processId} onChange={(e) => setProcessId(e.target.value)}>
-            <option value="">Select process</option>
-            {(processes.data?.content || []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        )}
-        {view === 'employee' && (
-          <select className="rounded-md border border-slate-300 px-2 py-1 text-sm" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
-            <option value="">Select employee</option>
-            {(employees.data?.content || []).map((e) => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}</option>)}
-          </select>
-        )}
-
-        <button onClick={() => generate.mutate()} disabled={generate.isPending} className="rounded-md bg-slate-900 px-3 py-1.5 text-sm text-white disabled:opacity-50">
-          {generate.isPending ? 'Generating…' : 'Generate roster'}
-        </button>
-        {rosterId && (
-          <button onClick={() => validate.mutate()} disabled={validate.isPending} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm">
-            {validate.isPending ? 'Validating…' : 'Validate'}
-          </button>
-        )}
-      </div>
-
-      {rosters.data?.content?.length > 1 && (
-        <div className="flex gap-2 overflow-x-auto">
-          {rosters.data.content.map((r) => (
-            <button key={r.id} onClick={() => setSelectedRosterId(r.id)}
-              className={`rounded-md border px-3 py-1 text-sm ${r.id === rosterId ? 'bg-slate-900 text-white' : 'border-slate-300'}`}>
-              {r.brandName || r.podName || 'All'} · {r.status}
-            </button>
-          ))}
-        </div>
+      {(generate.isError || validate.isError) && (
+        <Failure error={generate.error || validate.error} />
       )}
 
-      {rosterId && (
-        <div className="overflow-auto rounded-lg border border-slate-200 bg-white">
-          <table className="min-w-full text-xs">
-            <thead className="sticky top-0 z-10">
-              <tr>
-                <th className="sticky left-0 top-0 z-20 bg-slate-50 px-2 py-1 text-left">Employee</th>
-                {dates.map((d) => <th key={d} className="bg-slate-50 px-1 py-1 text-center font-medium">{d}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {employeeRows.length === 0 && (
-                <tr><td colSpan={daysInMonth + 1} className="px-2 py-4 text-center text-slate-500">No entries</td></tr>
-              )}
-              {employeeRows.map(([id, row]) => (
-                <tr key={id} className="border-t border-slate-100">
-                  <td className="sticky left-0 bg-white px-2 py-1 font-medium">{row.name}</td>
-                  {dates.map((d) => {
-                    const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`
-                    const cell = row.cells[dateStr]
-                    return (
-                      <td key={d} className="px-1 py-1 text-center">
-                        {cell ? (
-                          <button onClick={() => deleteEntry.mutate(cell.id)} className="rounded bg-slate-100 px-1 py-0.5" title={`${cell.brandName} / ${cell.processName} (click to remove)`}>
-                            {cell.brandName?.slice(0, 3)}
-                          </button>
-                        ) : (
-                          <span className="text-slate-300">·</span>
-                        )}
-                      </td>
-                    )
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {conflicts.data?.length > 0 && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-3">
-          <h3 className="text-sm font-semibold text-red-700">Conflicts ({conflicts.data.length})</h3>
-          <ul className="mt-2 space-y-1 text-xs text-red-700">
-            {conflicts.data.map((c, i) => (
-              <li key={i}>{c.date} · {c.issueCode} · {c.message}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {view === 'employee' && employeeId && empDetail.data && (
-        <div className="rounded-lg border border-slate-200 bg-white p-4 text-sm">
-          <h3 className="font-semibold">Employee details</h3>
-          <p className="mt-1">{empDetail.data.emp.firstName} {empDetail.data.emp.lastName} · {empDetail.data.emp.employeeCode}</p>
-          <div className="mt-2 grid gap-2 sm:grid-cols-2">
-            <div>
-              <p className="text-xs font-medium text-slate-500">Assignments</p>
-              <ul className="text-xs">{(empDetail.data.assigns?.content || empDetail.data.assigns || []).map((a) => <li key={a.id}>{a.brandName} / {a.operationalProcessName || a.processName || a.processId}</li>)}</ul>
-            </div>
-            <div>
-              <p className="text-xs font-medium text-slate-500">Weekly offs</p>
-              <ul className="text-xs">{(empDetail.data.offs?.content || empDetail.data.offs || []).map((w) => <li key={w.id}>{w.dayOfWeek} ({w.effectiveFrom}–{w.effectiveTo || '∞'})</li>)}</ul>
-            </div>
-            <div>
-              <p className="text-xs font-medium text-slate-500">Approved leaves</p>
-              <ul className="text-xs">{(empDetail.data.leaves?.content || empDetail.data.leaves || []).filter((l) => l.status === 'APPROVED').map((l) => <li key={l.id}>{l.startDate} → {l.endDate}</li>)}</ul>
-            </div>
-            <div>
-              <p className="text-xs font-medium text-slate-500">Availability overrides</p>
-              <ul className="text-xs">{(empDetail.data.avail?.content || empDetail.data.avail || []).map((a) => <li key={a.id}>{a.date}: {a.status}</li>)}</ul>
-            </div>
+      <section className="panel">
+        <div className="panel-title">
+          <div>
+            <h2>Planning controls</h2>
+            <p>Choose a period, view and scope before reviewing assignments.</p>
           </div>
         </div>
-      )}
 
-      {generate.isError && <p className="text-sm text-red-600">{generate.error?.response?.data?.message || 'Generation failed'}</p>}
-      {entries.isLoading && <p className="text-sm text-slate-500">Loading entries…</p>}
-    </div>
+        <div className="roster-controls">
+          <Field title="View">
+            <Select value={view} onChange={(event) => setView(event.target.value)} aria-label="Roster view">
+              {views.map((name) => <option key={name} value={name}>{label(name)}</option>)}
+            </Select>
+          </Field>
+
+          <Field title="Month">
+            <Select value={month} onChange={(event) => setMonth(Number(event.target.value))} aria-label="Month">
+              {monthNames.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}
+            </Select>
+          </Field>
+
+          <Field title="Year">
+            <input
+              className="input year-input"
+              type="number"
+              min="2000"
+              max="2100"
+              value={year}
+              onChange={(event) => setYear(Number(event.target.value) || CURRENT_YEAR)}
+              aria-label="Year"
+            />
+          </Field>
+
+          {view === 'brand' && (
+            <Field title="Brand">
+              <Select value={brandId} onChange={(event) => setBrandId(event.target.value)} aria-label="Brand">
+                <option value="">All brands</option>
+                {(brands.data?.content || []).map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
+              </Select>
+            </Field>
+          )}
+          {view === 'pod' && (
+            <Field title="Pod">
+              <Select value={podId} onChange={(event) => setPodId(event.target.value)} aria-label="Pod">
+                <option value="">All pods</option>
+                {(pods.data?.content || []).map((pod) => <option key={pod.id} value={pod.id}>{pod.name}</option>)}
+              </Select>
+            </Field>
+          )}
+          {view === 'process' && (
+            <Field title="Process">
+              <Select value={processId} onChange={(event) => setProcessId(event.target.value)} aria-label="Process">
+                <option value="">All processes</option>
+                {(processes.data?.content || []).map((process) => <option key={process.id} value={process.id}>{process.name}</option>)}
+              </Select>
+            </Field>
+          )}
+          {view === 'employee' && (
+            <Field title="Employee">
+              <Select value={employeeId} onChange={(event) => setEmployeeId(event.target.value)} aria-label="Employee">
+                <option value="">All employees</option>
+                {(employees.data?.content || []).map((employee) => (
+                  <option key={employee.id} value={employee.id}>{employee.firstName} {employee.lastName}</option>
+                ))}
+              </Select>
+            </Field>
+          )}
+
+          {canManage && activeRoster && (
+            <div className="control-action">
+              <Button busy={validate.isPending} onClick={() => validate.mutate()}>
+                {validate.isPending ? 'Validating…' : 'Validate roster'}
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {(brands.isError || pods.isError || processes.isError || employees.isError) && (
+          <Failure error={brands.error || pods.error || processes.error || employees.error} />
+        )}
+      </section>
+
+      <Result query={rosters}>
+        {rosters.data?.content?.length ? (
+          <>
+            {rosters.data.content.length > 1 && (
+              <div className="roster-list" aria-label="Generated rosters">
+                {rosters.data.content.map((roster) => (
+                  <button
+                    key={roster.id}
+                    type="button"
+                    className={`roster-tab ${roster.id === rosterId ? 'selected' : ''}`}
+                    onClick={() => setSelectedRosterId(roster.id)}
+                    aria-pressed={roster.id === rosterId}
+                  >
+                    <span>{roster.brandName || roster.podName || 'Company'}</span>
+                    <Status value={roster.status} />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {activeRoster && (
+              <div className="roster-summary">
+                <Card className="summary-tile">
+                  <span>Period</span>
+                  <strong>{period(activeRoster)}</strong>
+                </Card>
+                <Card className="summary-tile">
+                  <span>Status</span>
+                  <Status value={activeRoster.status} />
+                </Card>
+                <Card className="summary-tile">
+                  <span>Entries</span>
+                  <strong>{activeRoster.totalEntries ?? entries.data?.content?.length ?? 0}</strong>
+                </Card>
+                <Card className="summary-tile">
+                  <span>Uncovered</span>
+                  <strong className={activeRoster.uncoveredCount ? 'danger-text' : ''}>{activeRoster.uncoveredCount ?? 0}</strong>
+                </Card>
+                <Card className="summary-tile">
+                  <span>Issues</span>
+                  <strong className={activeRoster.issueCount ? 'danger-text' : ''}>{activeRoster.issueCount ?? conflicts.data?.length ?? 0}</strong>
+                </Card>
+              </div>
+            )}
+
+            <div className="roster-layout">
+              <section className="panel calendar-panel">
+                <div className="panel-title">
+                  <div>
+                    <h2>{label(view)} schedule</h2>
+                    <p>{period(activeRoster)} · {filteredEntries.length} displayed entries</p>
+                  </div>
+                  <Filter size={17} aria-hidden="true" />
+                </div>
+
+                {entries.isPending ? (
+                  <Loading labelText="Loading roster entries" />
+                ) : entries.isError ? (
+                  <Failure error={entries.error} retry={() => entries.refetch()} />
+                ) : employeeRows.length ? (
+                  <div className="calendar-scroll" role="region" aria-label="Roster calendar" tabIndex={0}>
+                    <table className="roster-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">Employee</th>
+                          {calendarDays.map((day) => (
+                            <th scope="col" key={day.key} className={day.weekend ? 'weekend' : ''}>{day.day}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {employeeRows.map((row) => (
+                          <tr key={row.id}>
+                            <th scope="row">
+                              <span className="employee-name" title={row.name}>{row.name}</span>
+                            </th>
+                            {calendarDays.map((day) => {
+                              const entry = row.cells[day.key]
+                              return (
+                                <td key={day.key} className={day.weekend ? 'weekend' : ''}>
+                                  {entry ? (
+                                    <button
+                                      type="button"
+                                      className={`roster-cell ${canManage ? 'editable' : ''}`}
+                                      title={`${entry.brandName} / ${entry.processName} on ${entry.scheduledDate}`}
+                                      disabled={!canManage}
+                                      onClick={() => canManage && setPendingEntry(entry)}
+                                    >
+                                      {String(entry.brandName || '—').slice(0, 3).toUpperCase()}
+                                    </button>
+                                  ) : (
+                                    <span className="roster-cell-empty" aria-hidden="true">·</span>
+                                  )}
+                                </td>
+                              )
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <Empty title="No roster entries for this selection" description="Generate a roster or adjust the current filters." />
+                )}
+              </section>
+
+              <aside className="roster-aside">
+                <section className={`panel conflict-panel ${hasConflicts ? 'has-conflicts' : ''}`}>
+                  <div className="panel-title">
+                    <div>
+                      <h2>Conflicts</h2>
+                      <p>Live validation findings</p>
+                    </div>
+                    {hasConflicts ? <Badge tone="danger">{conflicts.data.length}</Badge> : <CheckCircle2 size={17} aria-hidden="true" />}
+                  </div>
+                  {conflicts.isPending ? (
+                    <Loading labelText="Loading conflicts" />
+                  ) : conflicts.isError ? (
+                    <Failure error={conflicts.error} retry={() => conflicts.refetch()} />
+                  ) : hasConflicts ? (
+                    <ul className="conflict-list">
+                      {conflicts.data.map((conflict, index) => (
+                        <li key={`${conflict.issueCode}-${conflict.date}-${index}`}>
+                          <AlertTriangle size={14} aria-hidden="true" />
+                          <div>
+                            <strong>{label(conflict.issueCode)}</strong>
+                            <span>{conflict.date}</span>
+                            <p>{conflict.message}</p>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <Empty title="No conflicts detected" description="Validate after any manual change to refresh this list." />
+                  )}
+                </section>
+
+                {view === 'employee' && employeeId && (
+                  <section className="panel">
+                    <div className="panel-title">
+                      <div>
+                        <h2>Employee context</h2>
+                        <p>Assignments, time off and availability</p>
+                      </div>
+                    </div>
+                    {employeeDetail.isPending ? (
+                      <Loading labelText="Loading employee details" />
+                    ) : employeeDetail.isError ? (
+                      <Failure error={employeeDetail.error} retry={() => employeeDetail.refetch()} />
+                    ) : (
+                      <Detail
+                        pairs={[
+                          ['Employee', `${employeeDetail.data.employee.firstName} ${employeeDetail.data.employee.lastName}`],
+                          ['Code', employeeDetail.data.employee.employeeCode],
+                          ['Assignments', (employeeDetail.data.assignments?.content || employeeDetail.data.assignments || []).length],
+                          ['Weekly offs', (employeeDetail.data.offs?.content || employeeDetail.data.offs || []).length],
+                          ['Approved leaves', (employeeDetail.data.leaves?.content || employeeDetail.data.leaves || []).filter((item) => item.status === 'APPROVED').length],
+                          ['Availability overrides', (employeeDetail.data.availability?.content || employeeDetail.data.availability || []).length],
+                        ]}
+                      />
+                    )}
+                  </section>
+                )}
+              </aside>
+            </div>
+          </>
+        ) : (
+          <Empty title="No rosters for this period" description="Generate a roster to begin reviewing coverage." />
+        )}
+      </Result>
+
+      {pendingEntry && (
+        <ConfirmDialog
+          title="Remove roster entry?"
+          description={`${pendingEntry.brandName} / ${pendingEntry.processName} on ${pendingEntry.scheduledDate}`}
+          action="Remove entry"
+          save={() => deleteEntry.mutateAsync(pendingEntry.id)}
+          onClose={() => setPendingEntry(null)}
+          onSaved={() => setPendingEntry(null)}
+        />
+      )}
+    </>
   )
 }

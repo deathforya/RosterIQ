@@ -1,26 +1,17 @@
 import { Link } from 'react-router-dom'
-import { PageHeader } from '../components/PageHeader.jsx'
-import { Button } from '../components/ui/button.jsx'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card.jsx'
+import { Header } from '../components/Workspace.jsx'
 
 export default function NotFoundPage() {
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Page not found"
-        description="The page you are looking for does not exist."
-      />
-      <Card>
-        <CardHeader>
-          <CardTitle>404</CardTitle>
-          <CardDescription>Return to the workspace overview to continue.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Button asChild>
-            <Link to="/overview">Go to overview</Link>
-          </Button>
-        </CardContent>
-      </Card>
-    </div>
+    <>
+      <Header title="Page not found" description="This address does not match a workspace page." />
+      <section className="panel">
+        <div className="empty">
+          <strong>Check the address or return to your workspace.</strong>
+          <p>The page you requested may have moved or may not exist.</p>
+          <Link className="btn btn-primary" to="/overview">Return to overview</Link>
+        </div>
+      </section>
+    </>
   )
 }
