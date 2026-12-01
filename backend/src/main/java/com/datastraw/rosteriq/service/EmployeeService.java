@@ -13,6 +13,7 @@ import com.datastraw.rosteriq.exception.BusinessValidationException;
 import com.datastraw.rosteriq.dto.EmployeeDto.Request;
 import com.datastraw.rosteriq.dto.EmployeeDto.Response;
 import com.datastraw.rosteriq.repository.EmployeeRepository;
+import com.datastraw.rosteriq.repository.EmployeeSpecifications;
 import com.datastraw.rosteriq.security.AccountIdentity;
 
 @Service
@@ -55,7 +56,8 @@ public class EmployeeService {
     }
 
     public Page<Response> list(EmployeeStatus status, UUID podId, String search, Pageable page) {
-        return repository.searchEmployees(status, podId, Records.search(search), page).map(Response::from);
+        return repository.findAll(EmployeeSpecifications.filter(status, podId, Records.search(search)), page)
+                .map(Response::from);
     }
 
     public Response get(UUID id) {
