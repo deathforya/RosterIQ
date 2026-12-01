@@ -40,6 +40,10 @@ management:
 rosteriq:
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  demo:
+    seed:
+      enabled: ${ROSTERIQ_DEMO_SEED_ENABLED:false}
+      anchor-date: ${ROSTERIQ_DEMO_SEED_ANCHOR_DATE:}
 
 security:
   jwt:
