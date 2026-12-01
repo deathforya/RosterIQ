@@ -27,8 +27,7 @@ export function AuthProvider({ children }) {
       setLoading(false)
     }
     restore()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token])
+  }, [token, user])
 
   const login = async (credentials) => {
     const data = await authService.login(credentials)

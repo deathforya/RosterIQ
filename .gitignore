@@ -34,3 +34,6 @@ Thumbs.db
 # Local databases and tooling
 *.db
 *.sql.gz
+
+# Internship assessment PDF
+AI_Internship Assessment.pdf

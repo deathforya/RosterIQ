@@ -47,6 +47,15 @@ export const holidayService = {
   list: (params) => apiClient.get(`${base}/holidays`, { params }).then((r) => r.data),
 }
 
+export const assignmentService = {
+  byEmployee: (id) => apiClient.get(`${base}/assignments/employee/${id}`).then((r) => r.data),
+}
+export const weeklyOffService = {
+  byEmployee: (id) => apiClient.get(`${base}/weekly-offs/employee/${id}`).then((r) => r.data),
+}
+export const availabilityService = {
+  byEmployee: (id) => apiClient.get(`${base}/availability/employee/${id}`).then((r) => r.data),
+}
 export const rosterService = {
   generate: (body) => apiClient.post(`${base}/rosters/generate`, body).then((r) => r.data),
   list: (params) => apiClient.get(`${base}/rosters`, { params }).then((r) => r.data),

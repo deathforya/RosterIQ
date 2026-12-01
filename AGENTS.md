@@ -287,10 +287,12 @@ must be running. **`mvnw clean test` on Windows can fail if a Java process holds
   coverage checks and persists `RosterIssue` rows. Security: GET rosters accessible to
   authenticated (incl. POD_LEAD pod-scoped); mutations ADMIN/OPERATIONS_MANAGER. Tests:
   8 new (72 total). Verified `mvnw clean test` + `mvnw package` + `npm lint/build`.
-- **Phase 4 — Frontend integration (complete).** JWT auth context, protected routes,
-  domain pages (employees/brands/processes/pods/leaves), roster calendar with
-  generation/validation/conflicts/manual delete, settings. Verified `npm run lint` +
-  `npm run build`.
+- **Phase 4 — Frontend integration (complete).** ... (see prior).
+- **Phase 8A — Demo data, README completion and git baseline (complete).** Added
+  `DemoDataSeeder` (idempotent, profile-gated), README eight reasoning questions,
+  initialized git baseline commit. Verified backend tests/package and frontend lint/build.
+- **Phase 8B — Five roster views (complete).** Company/pod/brand/process/employee views in
+  RosterPage with filters, employee detail panel, reused roster APIs. Verified lint/build.
 
 ## 12. Known technical debt
 

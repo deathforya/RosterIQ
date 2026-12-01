@@ -12,6 +12,8 @@
 - **Phase 2: Complete.**
 - **Phase 3: Slices 1-3 complete.**
 - **Phase 4: Frontend integration complete (auth, roster calendar, conflict display, manual editing).**
+- **Phase 8A: Demo data seeder, README reasoning questions, git baseline complete.**
+- **Phase 8B: Five roster views implemented in frontend (company/pod/brand/process/employee).**
 
 ## Current verified implementation status
 
