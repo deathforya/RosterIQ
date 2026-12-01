@@ -113,6 +113,7 @@ export default function LoginPage() {
                 <button
                   type="button"
                   aria-label={visible ? 'Hide password' : 'Show password'}
+                  title={visible ? 'Hide password' : 'Show password'}
                   aria-pressed={visible}
                   onClick={() => setVisible((current) => !current)}
                 >

@@ -16,6 +16,7 @@ export default function Topbar({ title }) {
         aria-controls="sidebar"
         aria-expanded={isOpen}
         aria-label="Open navigation"
+        title="Open navigation"
       >
         <Menu size={19} />
       </button>

@@ -291,7 +291,7 @@ export default function RosterPage() {
             )}
 
             {activeRoster && (
-              <div className="roster-summary">
+              <div key={`${activeRoster.id}-${activeRoster.status}-${activeRoster.issueCount}`} className="roster-summary">
                 <Card className="summary-tile">
                   <span>Period</span>
                   <strong>{period(activeRoster)}</strong>
@@ -377,7 +377,11 @@ export default function RosterPage() {
               </section>
 
               <aside className="roster-aside">
-                <section className={`panel conflict-panel ${hasConflicts ? 'has-conflicts' : ''}`}>
+                <section
+                  key={`conflicts-${conflicts.dataUpdatedAt || 'idle'}`}
+                  className={`panel conflict-panel ${hasConflicts ? 'has-conflicts' : ''}`}
+                  aria-live="polite"
+                >
                   <div className="panel-title">
                     <div>
                       <h2>Conflicts</h2>

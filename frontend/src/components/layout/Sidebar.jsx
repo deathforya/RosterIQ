@@ -17,7 +17,7 @@ export default function Sidebar() {
     <aside id="sidebar" className={`sidebar ${isOpen ? 'open' : ''}`}>
       <div className="side-brand">
         <Brand />
-        <button className="icon-btn mobile" aria-label="Close navigation" onClick={close}>
+        <button className="icon-btn mobile" aria-label="Close navigation" title="Close navigation" onClick={close}>
           <X size={18} />
         </button>
       </div>

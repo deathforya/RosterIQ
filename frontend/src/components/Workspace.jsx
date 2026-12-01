@@ -169,11 +169,11 @@ export function Pager({ data, page, onChange }) {
     <div className="pager">
       <span>{data.totalElements ?? 0} records</span>
       <div>
-        <button className="icon-btn" aria-label="Previous page" disabled={!page} onClick={() => onChange(page - 1)}>
+        <button className="icon-btn" aria-label="Previous page" title="Previous page" disabled={!page} onClick={() => onChange(page - 1)}>
           <ChevronLeft size={16} />
         </button>
         <span>Page {page + 1} of {totalPages}</span>
-        <button className="icon-btn" aria-label="Next page" disabled={page + 1 >= totalPages} onClick={() => onChange(page + 1)}>
+        <button className="icon-btn" aria-label="Next page" title="Next page" disabled={page + 1 >= totalPages} onClick={() => onChange(page + 1)}>
           <ChevronRight size={16} />
         </button>
       </div>
@@ -183,6 +183,8 @@ export function Pager({ data, page, onChange }) {
 
 export function Dialog({ title, description, onClose, children, busy = false }) {
   const ref = useRef(null)
+  const timer = useRef(null)
+  const [closing, setClosing] = useState(false)
   const headingId = useId()
   const descriptionId = useId()
 
@@ -190,19 +192,27 @@ export function Dialog({ title, description, onClose, children, busy = false }) 
     const element = ref.current
     if (element && !element.open) element.showModal()
     return () => {
+      window.clearTimeout(timer.current)
       if (element?.open) element.close()
     }
   }, [])
 
+  function requestClose() {
+    if (busy || closing) return
+    setClosing(true)
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    timer.current = window.setTimeout(onClose, reduced ? 0 : 160)
+  }
+
   return (
     <dialog
       ref={ref}
-      className="dialog"
+      className={`dialog ${closing ? 'closing' : ''}`.trim()}
       aria-labelledby={headingId}
       aria-describedby={description ? descriptionId : undefined}
       onCancel={(event) => {
         event.preventDefault()
-        if (!busy) onClose()
+        requestClose()
       }}
     >
       <header className="dialog-head">
@@ -210,7 +220,14 @@ export function Dialog({ title, description, onClose, children, busy = false }) 
           <h2 id={headingId}>{title}</h2>
           {description && <p id={descriptionId}>{description}</p>}
         </div>
-        <button type="button" className="icon-btn" disabled={busy} aria-label="Close dialog" onClick={onClose}>
+        <button
+          type="button"
+          className="icon-btn"
+          disabled={busy}
+          aria-label="Close dialog"
+          title="Close"
+          onClick={requestClose}
+        >
           <X size={18} />
         </button>
       </header>
