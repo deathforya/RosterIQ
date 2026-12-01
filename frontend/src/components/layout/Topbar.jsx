@@ -2,15 +2,18 @@ import { Link } from 'react-router-dom'
 import { ChevronRight, Menu, PanelLeft, UserRound } from 'lucide-react'
 import { useSidebar } from '../../hooks/useSidebar.js'
 import { useAuth } from '../../hooks/useAuth.js'
+import { useMediaQuery } from '../../hooks/useMediaQuery.js'
 import { label } from '../../utils/format.js'
 
 export default function Topbar({ title }) {
   const { user } = useAuth()
   const { toggle, toggleCollapsed, isOpen, collapsed } = useSidebar()
-  const desktop = window.matchMedia('(min-width: 921px)').matches
+  const desktop = useMediaQuery('(min-width: 921px)')
   const expanded = desktop ? !collapsed : isOpen
+  const actionLabel = expanded ? 'Collapse navigation' : 'Open navigation'
 
-  function handleToggle() {
+  function handleToggle(event) {
+    event.stopPropagation()
     if (desktop) toggleCollapsed()
     else toggle()
   }
@@ -18,12 +21,13 @@ export default function Topbar({ title }) {
   return (
     <header className="topbar">
       <button
+        type="button"
         className="icon-btn nav-toggle"
         onClick={handleToggle}
         aria-controls="sidebar"
         aria-expanded={expanded}
-        aria-label={expanded ? 'Collapse navigation' : 'Open navigation'}
-        title={expanded ? 'Collapse navigation' : 'Open navigation'}
+        aria-label={actionLabel}
+        title={actionLabel}
       >
         <Menu size={19} />
       </button>

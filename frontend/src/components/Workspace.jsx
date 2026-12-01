@@ -48,16 +48,8 @@ export function Field({ title, hint, children }) {
   )
 }
 
-export function Input(props) {
-  return <input className="input" {...props} />
-}
-
 export function Select({ children, ...props }) {
   return <select className="select" {...props}>{children}</select>
-}
-
-export function Textarea(props) {
-  return <textarea className="textarea" {...props} />
 }
 
 export function Card({ children, className = '' }) {
@@ -126,10 +118,6 @@ export function Failure({ error, retry }) {
       )}
     </div>
   )
-}
-
-export function ErrorState({ error, retry }) {
-  return <Failure error={error} retry={retry} />
 }
 
 export function Result({ query, children }) {

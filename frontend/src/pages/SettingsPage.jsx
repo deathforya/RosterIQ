@@ -8,7 +8,7 @@ import { Button, Detail, Header, Result, Status } from '../components/Workspace.
 export default function SettingsPage() {
   const { user, logout } = useAuth()
   const health = useHealth()
-  const [theme, setTheme] = useState(() => localStorage.getItem('rosteriq_theme') || 'light')
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || 'light')
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -27,10 +27,24 @@ export default function SettingsPage() {
           </div>
         </div>
         <footer className="panel-foot">
-          <Button onClick={() => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))}>
-            {theme === 'dark' ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
-            {theme === 'dark' ? 'Use light theme' : 'Use dark theme'}
-          </Button>
+          <div className="theme-switch" role="group" aria-label="Color theme">
+            <button
+              type="button"
+              className={`theme-option ${theme === 'light' ? 'selected' : ''}`}
+              aria-pressed={theme === 'light'}
+              onClick={() => setTheme('light')}
+            >
+              <Sun size={15} aria-hidden="true" /> Light
+            </button>
+            <button
+              type="button"
+              className={`theme-option ${theme === 'dark' ? 'selected' : ''}`}
+              aria-pressed={theme === 'dark'}
+              onClick={() => setTheme('dark')}
+            >
+              <Moon size={15} aria-hidden="true" /> Dark
+            </button>
+          </div>
         </footer>
       </section>
 

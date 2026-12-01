@@ -10,6 +10,8 @@ import './index.css'
 const storedTheme = localStorage.getItem('rosteriq_theme')
 if (storedTheme === 'dark' || storedTheme === 'light') {
   document.documentElement.dataset.theme = storedTheme
+} else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+  document.documentElement.dataset.theme = 'dark'
 }
 
 const queryClient = new QueryClient({

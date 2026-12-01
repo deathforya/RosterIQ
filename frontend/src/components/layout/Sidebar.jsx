@@ -2,6 +2,7 @@ import { NavLink } from 'react-router-dom'
 import { X } from 'lucide-react'
 import { navigation } from '../../utils/navigation.js'
 import { useSidebar } from '../../hooks/useSidebar.js'
+import { useMediaQuery } from '../../hooks/useMediaQuery.js'
 import { Brand } from '../Workspace.jsx'
 
 const groups = [
@@ -11,13 +12,38 @@ const groups = [
 ]
 
 export default function Sidebar() {
-  const { isOpen, collapsed, close } = useSidebar()
+  const { isOpen, collapsed, close, toggleCollapsed } = useSidebar()
+  const desktop = useMediaQuery('(min-width: 921px)')
+  const expanded = desktop ? !collapsed : isOpen
+  const actionLabel = desktop ? 'Collapse navigation' : 'Close navigation'
+
+  function handleClose(event) {
+    event.stopPropagation()
+    if (desktop) toggleCollapsed()
+    else close()
+  }
+
+  function handleNavigate() {
+    if (!desktop) close()
+  }
 
   return (
-    <aside id="sidebar" className={`sidebar ${isOpen ? 'open' : ''} ${collapsed ? 'collapsed' : ''}`.trim()}>
+    <aside
+      id="sidebar"
+      className={`sidebar ${isOpen ? 'open' : ''} ${collapsed ? 'collapsed' : ''}`.trim()}
+      onClick={(event) => event.stopPropagation()}
+    >
       <div className="side-brand">
         <Brand />
-        <button className="icon-btn mobile" aria-label="Close navigation" title="Close navigation" onClick={close}>
+        <button
+          type="button"
+          className="icon-btn sidebar-close"
+          aria-controls="sidebar"
+          aria-expanded={expanded}
+          aria-label={actionLabel}
+          title={actionLabel}
+          onClick={handleClose}
+        >
           <X size={18} />
         </button>
       </div>
@@ -27,7 +53,7 @@ export default function Sidebar() {
           <section key={group}>
             <h2>{group}</h2>
             {items.map(({ label, path, icon: Icon }) => (
-              <NavLink key={path} onClick={close} to={path} title={label}>
+              <NavLink key={path} onClick={handleNavigate} to={path} title={label}>
                 <Icon size={17} aria-hidden="true" />
                 <span className="nav-label">{label}</span>
               </NavLink>
