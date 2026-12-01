@@ -1,0 +1,29 @@
+spring:
+  application:
+    name: RosterIQ
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+  datasource:
+    url: jdbc:h2:mem:rosteriq;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration,classpath:db/{vendor}
+
+rosteriq:
+  cors:
+    allowed-origins: http://localhost:5173
+
+security:
+  jwt:
+    secret: dGVzdC1vbmx5LWp3dC1zaWduaW5nLXNlY3JldC1tdXN0LWJlLWF0LWxlYXN0LTMyLWJ5dGVzLWxvbmc=
+    expiration-ms: 3600000
+
+springdoc:
+  use-fqn: true
