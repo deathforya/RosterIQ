@@ -14,10 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.datastraw.rosteriq.dto.RosterDto;
 import com.datastraw.rosteriq.entity.Brand;
-import com.datastraw.rosteriq.entity.CoverageRequirement;
 import com.datastraw.rosteriq.entity.Employee;
 import com.datastraw.rosteriq.entity.OperationalProcess;
-import com.datastraw.rosteriq.entity.PublicHoliday;
 import com.datastraw.rosteriq.entity.Roster;
 import com.datastraw.rosteriq.entity.RosterEntry;
 import com.datastraw.rosteriq.entity.RosterIssue;
@@ -28,21 +26,21 @@ import com.datastraw.rosteriq.entity.enums.RosterStatus;
 import com.datastraw.rosteriq.exception.BusinessValidationException;
 import com.datastraw.rosteriq.exception.ResourceNotFoundException;
 import com.datastraw.rosteriq.repository.BrandRepository;
-import com.datastraw.rosteriq.repository.CoverageRequirementRepository;
 import com.datastraw.rosteriq.repository.EmployeeRepository;
-import com.datastraw.rosteriq.repository.BrandProcessRuleRepository;
 import com.datastraw.rosteriq.repository.OperationalProcessRepository;
-import com.datastraw.rosteriq.repository.PublicHolidayRepository;
 import com.datastraw.rosteriq.repository.RosterEntryRepository;
 import com.datastraw.rosteriq.repository.RosterIssueRepository;
 import com.datastraw.rosteriq.repository.RosterRepository;
 import com.datastraw.rosteriq.repository.RosterSpecifications;
-import com.datastraw.rosteriq.scheduling.coverage.CoveragePlanner;
 import com.datastraw.rosteriq.scheduling.model.SchedulingFeasibilityResult;
 import com.datastraw.rosteriq.scheduling.service.MonthlyRosterGenerationService;
 import com.datastraw.rosteriq.scheduling.service.MonthlyRosterGenerationService.RosterGenerationResult;
 import com.datastraw.rosteriq.scheduling.service.SchedulingFeasibilityService;
+import com.datastraw.rosteriq.scheduling.service.SchedulingFeasibilityService.RequiredCoverage;
+import com.datastraw.rosteriq.scheduling.service.SchedulingFeasibilityService.ValidationContext;
 import com.datastraw.rosteriq.security.AccountIdentity;
+
+import jakarta.persistence.EntityManager;
 
 @Service
 @Transactional(readOnly = true)
@@ -54,9 +52,7 @@ public class RosterService {
     private final EmployeeRepository employeeRepository;
     private final BrandRepository brandRepository;
     private final OperationalProcessRepository processRepository;
-    private final BrandProcessRuleRepository ruleRepository;
-    private final CoverageRequirementRepository coverageRequirementRepository;
-    private final PublicHolidayRepository publicHolidayRepository;
+    private final EntityManager entityManager;
     private final MonthlyRosterGenerationService generationService;
     private final SchedulingFeasibilityService feasibilityService;
 
@@ -66,9 +62,7 @@ public class RosterService {
             EmployeeRepository employeeRepository,
             BrandRepository brandRepository,
             OperationalProcessRepository processRepository,
-            BrandProcessRuleRepository ruleRepository,
-            CoverageRequirementRepository coverageRequirementRepository,
-            PublicHolidayRepository publicHolidayRepository,
+            EntityManager entityManager,
             MonthlyRosterGenerationService generationService,
             SchedulingFeasibilityService feasibilityService) {
         this.rosterRepository = rosterRepository;
@@ -77,9 +71,7 @@ public class RosterService {
         this.employeeRepository = employeeRepository;
         this.brandRepository = brandRepository;
         this.processRepository = processRepository;
-        this.ruleRepository = ruleRepository;
-        this.coverageRequirementRepository = coverageRequirementRepository;
-        this.publicHolidayRepository = publicHolidayRepository;
+        this.entityManager = entityManager;
         this.generationService = generationService;
         this.feasibilityService = feasibilityService;
     }
@@ -256,13 +248,17 @@ public class RosterService {
 
     private RosterDto.ValidationResponse doValidate(Roster roster, boolean persist) {
         List<RosterEntry> entries = rosterEntryRepository.findByRosterId(roster.getId());
+        LocalDate firstDay = LocalDate.of(roster.getYear(), roster.getMonth(), 1);
+        LocalDate lastDay = firstDay.withDayOfMonth(firstDay.lengthOfMonth());
+        UUID rosterBrandId = roster.getBrand() == null ? null : roster.getBrand().getId();
+        ValidationContext context = feasibilityService.buildContext(entries, rosterBrandId, firstDay, lastDay, roster.getRegion());
         List<RosterDto.ConflictResponse> conflicts = new ArrayList<>();
+        Map<String, Long> scheduledBySlot = new HashMap<>();
 
-        // Per-entry feasibility
         for (RosterEntry entry : entries) {
-            SchedulingFeasibilityResult result = feasibilityService.evaluate(
-                    entry.getEmployee().getId(), entry.getBrand().getId(),
-                    entry.getOperationalProcess().getId(), entry.getScheduledDate(), roster.getRegion());
+            SchedulingFeasibilityResult result = context.evaluate(entry);
+            scheduledBySlot.merge(entry.getBrand().getId() + "|" + entry.getOperationalProcess().getId()
+                    + "|" + entry.getScheduledDate(), 1L, Long::sum);
             if (!result.eligible()) {
                 for (var v : result.violations()) {
                     conflicts.add(new RosterDto.ConflictResponse(
@@ -274,38 +270,13 @@ public class RosterService {
             }
         }
 
-        // Coverage gaps: same source of truth as generation (CoveragePlanner)
-        List<com.datastraw.rosteriq.entity.BrandProcessRule> rules = roster.getBrand() == null
-                ? ruleRepository.findAll()
-                : ruleRepository.findByBrandId(roster.getBrand().getId());
-        LocalDate firstDay = LocalDate.of(roster.getYear(), roster.getMonth(), 1);
-        LocalDate lastDay = firstDay.withDayOfMonth(firstDay.lengthOfMonth());
-
-        Map<UUID, List<CoverageRequirement>> coverageByRule = new HashMap<>();
-        for (com.datastraw.rosteriq.entity.BrandProcessRule rule : rules) {
-            if (rule.getId() != null) {
-                coverageByRule.put(rule.getId(), coverageRequirementRepository
-                        .findByBrandProcessRuleId(rule.getId()));
-            }
-        }
-        List<PublicHoliday> holidays = publicHolidayRepository.findAll();
-
-        Map<String, Long> scheduledBySlot = new HashMap<>();
-        for (RosterEntry entry : entries) {
-            scheduledBySlot.merge(
-                    entry.getBrand().getId() + "|" + entry.getOperationalProcess().getId()
-                            + "|" + entry.getScheduledDate(),
-                    1L, Long::sum);
-        }
-
-        for (CoveragePlanner.CoverageSlot slot : CoveragePlanner.build(
-                rules, firstDay, lastDay, holidays, roster.getRegion(), coverageByRule)) {
+        for (RequiredCoverage slot : context.requiredCoverage(rosterBrandId, firstDay, lastDay)) {
             long scheduled = scheduledBySlot.getOrDefault(
-                    slot.brand().getId() + "|" + slot.process().getId() + "|" + slot.date(), 0L);
+                    slot.brandId() + "|" + slot.processId() + "|" + slot.date(), 0L);
             if (scheduled < slot.minimumStaff()) {
                 conflicts.add(new RosterDto.ConflictResponse(
                         "INSUFFICIENT_COVERAGE", RosterIssueSeverity.HARD, slot.date(), null,
-                        slot.brand().getId(), slot.process().getId(),
+                        slot.brandId(), slot.processId(),
                         "Required " + slot.minimumStaff() + " employees but " + scheduled + " scheduled.",
                         true));
             }
@@ -316,28 +287,20 @@ public class RosterService {
 
         if (persist) {
             rosterIssueRepository.deleteAll(rosterIssueRepository.findByRosterId(roster.getId()));
-            Map<UUID, com.datastraw.rosteriq.entity.Brand> brandCache = new HashMap<>();
-            Map<UUID, com.datastraw.rosteriq.entity.OperationalProcess> processCache = new HashMap<>();
-            for (com.datastraw.rosteriq.entity.BrandProcessRule rule : rules) {
-                brandCache.put(rule.getBrand().getId(), rule.getBrand());
-                processCache.put(rule.getOperationalProcess().getId(), rule.getOperationalProcess());
-            }
             for (RosterDto.ConflictResponse c : conflicts) {
                 RosterIssue issue = new RosterIssue();
                 issue.setId(UUID.randomUUID());
                 issue.setRoster(roster);
                 issue.setIssueDate(c.date());
                 issue.setBrand(c.brandId() == null ? null
-                        : brandCache.computeIfAbsent(c.brandId(),
-                                id -> brandRepository.findById(id).orElse(null)));
+                        : entityManager.getReference(Brand.class, c.brandId()));
                 issue.setOperationalProcess(c.processId() == null ? null
-                        : processCache.computeIfAbsent(c.processId(),
-                                id -> processRepository.findById(id).orElse(null)));
+                        : entityManager.getReference(OperationalProcess.class, c.processId()));
                 issue.setIssueCode(c.issueCode());
                 issue.setSeverity(c.severity() == null ? RosterIssueSeverity.HARD : c.severity());
                 issue.setMessage(c.message());
                 issue.setResolutionStatus(RosterIssueStatus.OPEN);
-                rosterIssueRepository.save(issue);
+                entityManager.persist(issue);
             }
             roster.setIssueCount(conflicts.size());
             roster.setUncoveredCount((int) conflicts.stream()

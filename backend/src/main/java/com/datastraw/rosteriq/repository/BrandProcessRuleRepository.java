@@ -3,6 +3,7 @@ package com.datastraw.rosteriq.repository;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -17,6 +18,15 @@ public interface BrandProcessRuleRepository extends JpaRepository<BrandProcessRu
 
     @EntityGraph(attributePaths = {"brand", "operationalProcess"})
     List<BrandProcessRule> findByBrandId(UUID brandId);
+
+    @EntityGraph(attributePaths = "operatingDays")
+    @Query("""
+            select r from BrandProcessRule r where r.active = true
+              and r.effectiveFrom <= :lastDay and (r.effectiveTo is null or r.effectiveTo >= :firstDay)
+              and (:allBrands = true or r.brand.id in :brandIds)
+            """)
+    List<BrandProcessRule> findActiveForValidation(boolean allBrands, Set<UUID> brandIds,
+            LocalDate firstDay, LocalDate lastDay);
 
     @EntityGraph(attributePaths = {"brand", "operationalProcess"})
     List<BrandProcessRule> findByBrandIdAndOperationalProcessId(UUID brandId, UUID operationalProcessId);

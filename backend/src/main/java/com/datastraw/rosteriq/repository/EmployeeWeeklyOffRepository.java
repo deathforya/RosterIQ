@@ -4,6 +4,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -20,6 +21,12 @@ public interface EmployeeWeeklyOffRepository extends JpaRepository<EmployeeWeekl
 
     @EntityGraph(attributePaths = "employee")
     List<EmployeeWeeklyOff> findByEmployeeId(UUID employeeId);
+
+    @Query("""
+            select w from EmployeeWeeklyOff w where w.employee.id in :employeeIds and w.active = true
+              and w.effectiveFrom <= :lastDay and (w.effectiveTo is null or w.effectiveTo >= :firstDay)
+            """)
+    List<EmployeeWeeklyOff> findForValidation(Set<UUID> employeeIds, LocalDate firstDay, LocalDate lastDay);
 
     @EntityGraph(attributePaths = "employee")
     @Query("""

@@ -3,6 +3,7 @@ package com.datastraw.rosteriq.repository;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.data.domain.Page;
@@ -39,6 +40,13 @@ public interface EmployeeAssignmentRepository extends JpaRepository<EmployeeAssi
 
     @EntityGraph(attributePaths = {"employee", "brand", "operationalProcess"})
     List<EmployeeAssignment> findByEmployeeId(UUID employeeId);
+
+    @Query("""
+            select a from EmployeeAssignment a where a.employee.id in :employeeIds
+              and a.status = com.datastraw.rosteriq.entity.enums.AssignmentStatus.ACTIVE
+              and a.effectiveFrom <= :lastDay and (a.effectiveTo is null or a.effectiveTo >= :firstDay)
+            """)
+    List<EmployeeAssignment> findForValidation(Set<UUID> employeeIds, LocalDate firstDay, LocalDate lastDay);
 
     @EntityGraph(attributePaths = {"employee", "brand", "operationalProcess"})
     List<EmployeeAssignment> findByBrandId(UUID brandId);
