@@ -7,8 +7,18 @@ import { useSidebar } from '../hooks/useSidebar.js'
 import { navigation } from '../utils/navigation.js'
 
 function ToastHost() {
-  const [message] = useState(() => localStorage.getItem('rosteriq_authError') || '')
+  const [message, setMessage] = useState(() => localStorage.getItem('rosteriq_authError') || '')
   const [visible, setVisible] = useState(Boolean(message))
+
+  useEffect(() => {
+    const onToast = (event) => {
+      localStorage.removeItem('rosteriq_authError')
+      setMessage(event.detail || '')
+      setVisible(Boolean(event.detail))
+    }
+    window.addEventListener('rosteriq:toast', onToast)
+    return () => window.removeEventListener('rosteriq:toast', onToast)
+  }, [])
 
   useEffect(() => {
     if (!message) return undefined

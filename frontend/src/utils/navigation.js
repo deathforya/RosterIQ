@@ -3,6 +3,7 @@ import {
   Building2,
   CalendarDays,
   CalendarRange,
+  ClipboardList,
   GitBranch,
   LayoutDashboard,
   Settings,
@@ -10,12 +11,13 @@ import {
 } from 'lucide-react'
 
 export const navigation = [
-  { label: 'Overview', path: '/overview', icon: LayoutDashboard },
-  { label: 'Roster', path: '/roster', icon: CalendarRange },
-  { label: 'Employees', path: '/employees', icon: Users },
-  { label: 'Brands', path: '/brands', icon: Building2 },
-  { label: 'Processes', path: '/processes', icon: GitBranch },
-  { label: 'Pods', path: '/pods', icon: Boxes },
-  { label: 'Leaves & Holidays', path: '/leaves-holidays', icon: CalendarDays },
-  { label: 'Settings', path: '/settings', icon: Settings },
+  { group: 'Workspace', label: 'Overview', path: '/overview', icon: LayoutDashboard },
+  { group: 'Workspace', label: 'Roster', path: '/roster', icon: CalendarRange },
+  { group: 'Management', label: 'Employees', path: '/employees', icon: Users },
+  { group: 'Management', label: 'Assignments', path: '/assignments', icon: ClipboardList, roles: ['ADMIN', 'OPERATIONS_MANAGER'] },
+  { group: 'Management', label: 'Brands', path: '/brands', icon: Building2 },
+  { group: 'Management', label: 'Processes', path: '/processes', icon: GitBranch },
+  { group: 'Management', label: 'Pods', path: '/pods', icon: Boxes },
+  { group: 'Management', label: 'Leaves & Holidays', path: '/leaves-holidays', icon: CalendarDays },
+  { group: 'Account', label: 'Settings', path: '/settings', icon: Settings },
 ]

@@ -2,9 +2,12 @@
 
 Smart Workforce Roster Management System.
 
-RosterIQ is an internship assessment project for DataStraw. The full product will manage
-30+ employees across brands, operational processes and pods; generate monthly rosters;
-validate staffing coverage; and detect scheduling conflicts. Phase 2 provides authenticated REST APIs for the Phase 1 domain model. Monthly roster generation is planned for a later phase. See [the database design](docs/DATABASE_DESIGN.md).
+RosterIQ is the DataStraw internship assessment project. It manages 30+ employees across
+brands, operational processes and pods; generates monthly rosters; validates staffing
+coverage; and detects scheduling conflicts through a deterministic feasibility engine.
+The backend exposes authenticated REST APIs; the frontend provides login, domain
+management screens and five roster views (company, pod, brand, process, employee).
+See [the database design](docs/DATABASE_DESIGN.md).
 
 ---
 
@@ -274,8 +277,10 @@ For a started, open assignment, a PUT with a future effective date closes the ex
   [docs/DATABASE_DESIGN.md](docs/DATABASE_DESIGN.md) for the full domain model and ER diagram.
 - CORS is configured in `WebConfig` from `rosteriq.cors.allowed-origins`.
 - Spring Security validates signed bearer tokens and loads the current enabled account for each authenticated request.
-- Frontend pages for Roster, Employees, Brands, Processes, Pods, Leaves & Holidays
-  and Settings are explicit placeholders — no simulated data or fake behaviour.
+- Roster generation, conflict detection and manual roster editing are implemented in the
+  `scheduling` package (`SchedulingFeasibilityEngine`, `MonthlyRosterGenerationService`)
+  and `RosterService`; demo data can be seeded with the opt-in `ROSTERIQ_DEMO_SEED_ENABLED`
+  flag and a first admin with `ROSTERIQ_ADMIN_BOOTSTRAP_ENABLED` (both off by default).
 - The light theme uses neutral surfaces, white cards, subtle borders/shadows and a
   responsive sidebar that collapses behind a menu button on small screens.
 
@@ -283,35 +288,33 @@ For a started, open assignment, a PUT with a future effective date closes the ex
 
 ## 9. Verification
 
-Previously reported (prior agent, 2026-12-01): all 30 tests passed on H2 and PostgreSQL 16.6;
-executable JAR; frontend lint + build; packaged `GET /api/health` -> `UP`; Swagger UI; 401 for
-unauthenticated employee list. PostgreSQL 16.6 and packaged-app smoke were not reproduced here.
-
-Independently re-verified during context synchronization on 2026-12-01:
-- `.\mvnw.cmd -B clean test` -> **BUILD SUCCESS, 30 tests, 0 failures, 0 errors**; Flyway applied
-  V1+V2+V3 on H2; `spring-boot-starter-security` active; no code changes.
-- `npm run lint` (oxlint) -> no errors; `npm run build` (Vite 8.4.0) -> built successfully.
-- Not a git repository; nothing committed; no uncommitted-change diff available.
-
-The earlier Phase 1 results are recorded below.
+Re-verified on 2026-12-02 after the compliance audit and cleanup:
 
 | Command | Result |
 |---|---|
-| `.\mvnw.cmd test` | BUILD SUCCESS — 24 tests run, 0 failures, 0 errors |
-| `.\mvnw.cmd package` | BUILD SUCCESS — executable jar produced |
-| `npm run lint` | 0 errors, 0 warnings |
-| `npm run build` | ✓ built successfully (Vite 8.4.0) |
-| Runtime `GET /api/health` | HTTP 200, body `{"status":"UP","application":"RosterIQ"}` |
-| Runtime CORS check | `Access-Control-Allow-Origin: http://localhost:5173` |
-| Runtime `npm run dev` | HTTP 200 at `http://127.0.0.1:5173/` |
+| `.\mvnw.cmd -B clean test` | BUILD SUCCESS — **91 tests, 0 failures, 0 errors** (H2 PostgreSQL mode, Flyway V1–V4) |
+| `.\mvnw.cmd -B clean package` | BUILD SUCCESS — executable jar `target/rosteriq-0.1.0-SNAPSHOT.jar` |
+| `npm run lint` (oxlint) | 0 errors |
+| `npm run build` (Vite 8.4.0) | built successfully |
+
+Notes: tests run on H2 in PostgreSQL compatibility mode; a live PostgreSQL run and
+browser/visual testing were not executed in this pass. Earlier phase results (24/30 tests)
+are preserved in git history.
 
 ---
 
-## 10. Deferred to later phases
+## 10. Scope and optional features
 
-Monthly roster generation, schedule validation and manual roster editing are deferred.
+Implemented: domain management APIs + UI, JWT auth, demo data seeder (32 employees,
+10 brands, 5 processes, 3 pods, single- and multi-resource brands, overlapping
+assignments), monthly roster generation, conflict detection, coverage validation,
+manual entry delete, and five roster views.
 
-## 8. Tell Us How You Think
+Not implemented (assessment-optional): roster export, notifications, approval workflows,
+backup-resource recommendations, automatic regeneration after leave changes, refresh
+tokens.
+
+## 11. Tell Us How You Think
 
 1. How did you model employees, brands, processes, pods, and their relationships?
 Employees belong to pods; brands and processes are linked through BrandProcessRule; EmployeeAssignment connects employee to brand+process with effective dates, allocation and status. Coverage requirements attach to rules.
@@ -335,9 +338,9 @@ Automated feasibility, generation, conflict detection and revalidation; manual e
 Add pagination/batch processing, caching, background job queue for generation, and optimize repository queries; keep engine stateless.
 
 8. If you had one additional week to work on this, what would you improve first?
-Complete pod/brand/process/employee views, domain CRUD forms, E2E tests, refresh tokens and production hardening.
+Add manual roster entry editing in the UI (backend endpoints exist), cover pod-lead-scoped access and validate/conflicts with automated tests, add refresh tokens, roster export, and production hardening (non-default springdoc off, live PostgreSQL test run).
 
-## 11. Known limitations
+## 12. Known limitations
 
 - The application now requires a reachable PostgreSQL instance at startup (Flyway + Hibernate validation).
 - Pod leads are assigned after pod creation because pods and employees reference each other;

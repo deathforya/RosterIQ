@@ -212,6 +212,14 @@ public class DemoDataSeeder implements CommandLineRunner {
             stats.employees++;
         }
 
+        for (int p = 0; p < pods.size(); p++) {
+            Pod pod = pods.get(p);
+            Employee lead = employees.get(p);
+            pod.setLead(lead);
+            podRepository.save(pod);
+            stats.podLeads++;
+        }
+
         Map<UUID, List<BrandProcessRule>> rulesByBrand = new LinkedHashMap<>();
         for (int brandIndex = 0; brandIndex < brands.size(); brandIndex++) {
             Brand brand = brands.get(brandIndex);
@@ -376,6 +384,7 @@ public class DemoDataSeeder implements CommandLineRunner {
 
     private static final class SeedStats {
         private int pods;
+        private int podLeads;
         private int processes;
         private int brands;
         private int employees;
@@ -390,6 +399,7 @@ public class DemoDataSeeder implements CommandLineRunner {
         @Override
         public String toString() {
             return "pods=" + pods
+                    + ", podLeads=" + podLeads
                     + ", processes=" + processes
                     + ", brands=" + brands
                     + ", employees=" + employees

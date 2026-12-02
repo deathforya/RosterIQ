@@ -29,9 +29,19 @@ export function AuthProvider({ children }) {
     restore()
   }, [token, user])
 
+  useEffect(() => {
+    const onUnauthorized = () => {
+      setToken(null)
+      setUser(null)
+    }
+    window.addEventListener('rosteriq:unauthorized', onUnauthorized)
+    return () => window.removeEventListener('rosteriq:unauthorized', onUnauthorized)
+  }, [])
+
   const login = async (credentials) => {
     const data = await authService.login(credentials)
     localStorage.setItem('rosteriq_token', data.accessToken)
+    localStorage.removeItem('rosteriq_authError')
     setToken(data.accessToken)
     const me = await authService.me()
     setUser(me)

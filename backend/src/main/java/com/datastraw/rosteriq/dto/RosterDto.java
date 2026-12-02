@@ -8,6 +8,7 @@ import java.util.UUID;
 import com.datastraw.rosteriq.entity.enums.RosterEntryStatus;
 import com.datastraw.rosteriq.entity.enums.RosterIssueSeverity;
 import com.datastraw.rosteriq.entity.enums.RosterStatus;
+import jakarta.validation.constraints.NotNull;
 
 public final class RosterDto {
 
@@ -62,17 +63,17 @@ public final class RosterDto {
     }
 
     public record EntryCreateRequest(
-            UUID employeeId,
-            UUID brandId,
-            UUID processId,
-            LocalDate scheduledDate) {
+            @NotNull UUID employeeId,
+            @NotNull UUID brandId,
+            @NotNull UUID processId,
+            @NotNull LocalDate scheduledDate) {
     }
 
     public record EntryUpdateRequest(
-            UUID employeeId,
-            UUID brandId,
+            @NotNull UUID employeeId,
+            @NotNull UUID brandId,
             UUID processId,
-            LocalDate scheduledDate) {
+            @NotNull LocalDate scheduledDate) {
     }
 
     public record ConflictResponse(

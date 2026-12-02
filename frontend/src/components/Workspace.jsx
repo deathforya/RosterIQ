@@ -81,12 +81,12 @@ export function Detail({ pairs }) {
   )
 }
 
-export function Empty({ title, children }) {
+export function Empty({ title, description, children }) {
   return (
     <div className="empty">
       <Inbox size={26} aria-hidden="true" />
       <strong>{title}</strong>
-      {children && <p>{children}</p>}
+      {(description || children) && <p>{description || children}</p>}
     </div>
   )
 }

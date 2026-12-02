@@ -1,3 +1,8 @@
+# Internal assessment reports (local only)
+/ASSESSMENT_COMPLIANCE_REPORT.md
+/FINAL_ISSUE_RESOLUTION_REPORT.md
+/CLEANUP_REPORT.md
+
 # Java / Maven
 target/
 *.class
@@ -37,3 +42,6 @@ Thumbs.db
 
 # Internship assessment PDF
 AI_Internship Assessment.pdf
+
+# Local test output
+/backend/test-output.txt

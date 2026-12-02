@@ -1,21 +1,25 @@
 import { NavLink } from 'react-router-dom'
 import { X } from 'lucide-react'
 import { navigation } from '../../utils/navigation.js'
+import { useAuth } from '../../hooks/useAuth.js'
 import { useSidebar } from '../../hooks/useSidebar.js'
 import { useMediaQuery } from '../../hooks/useMediaQuery.js'
 import { Brand } from '../Workspace.jsx'
 
-const groups = [
-  ['Workspace', navigation.slice(0, 2)],
-  ['Management', navigation.slice(2, 7)],
-  ['Account', navigation.slice(7)],
-]
-
 export default function Sidebar() {
   const { isOpen, collapsed, close, toggleCollapsed } = useSidebar()
   const desktop = useMediaQuery('(min-width: 921px)')
+  const { user } = useAuth()
   const expanded = desktop ? !collapsed : isOpen
   const actionLabel = desktop ? 'Collapse navigation' : 'Close navigation'
+
+  const groups = [...navigation
+    .filter((item) => !item.roles || item.roles.includes(user?.role))
+    .reduce((map, item) => {
+      if (!map.has(item.group)) map.set(item.group, [])
+      map.get(item.group).push(item)
+      return map
+    }, new Map())]
 
   function handleClose(event) {
     event.stopPropagation()

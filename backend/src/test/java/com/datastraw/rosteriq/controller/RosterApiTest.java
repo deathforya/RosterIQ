@@ -205,6 +205,17 @@ class RosterApiTest {
     }
 
     @Test
+    void createEntryRejectsMissingRequiredFields() throws Exception {
+        var gen = call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/rosters/generate"),
+                Map.of("month", 6, "year", 2026, "brandId", brandId, "region", "IN"), 201);
+        String id = gen.get("rosterId").asText();
+        call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/rosters/" + id + "/entries"),
+                new java.util.HashMap<String, Object>(), 400);
+        call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/rosters/" + id + "/entries"),
+                Map.of("employeeId", employeeId, "brandId", brandId), 400);
+    }
+
+    @Test
     void unauthorizedAccess() throws Exception {
         token = null;
         call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/rosters"), null, 401);

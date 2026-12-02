@@ -2,7 +2,9 @@ package com.datastraw.rosteriq.service;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.data.domain.Page;
@@ -12,8 +14,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.datastraw.rosteriq.dto.RosterDto;
 import com.datastraw.rosteriq.entity.Brand;
+import com.datastraw.rosteriq.entity.CoverageRequirement;
 import com.datastraw.rosteriq.entity.Employee;
 import com.datastraw.rosteriq.entity.OperationalProcess;
+import com.datastraw.rosteriq.entity.PublicHoliday;
 import com.datastraw.rosteriq.entity.Roster;
 import com.datastraw.rosteriq.entity.RosterEntry;
 import com.datastraw.rosteriq.entity.RosterIssue;
@@ -24,13 +28,16 @@ import com.datastraw.rosteriq.entity.enums.RosterStatus;
 import com.datastraw.rosteriq.exception.BusinessValidationException;
 import com.datastraw.rosteriq.exception.ResourceNotFoundException;
 import com.datastraw.rosteriq.repository.BrandRepository;
+import com.datastraw.rosteriq.repository.CoverageRequirementRepository;
 import com.datastraw.rosteriq.repository.EmployeeRepository;
 import com.datastraw.rosteriq.repository.BrandProcessRuleRepository;
 import com.datastraw.rosteriq.repository.OperationalProcessRepository;
+import com.datastraw.rosteriq.repository.PublicHolidayRepository;
 import com.datastraw.rosteriq.repository.RosterEntryRepository;
 import com.datastraw.rosteriq.repository.RosterIssueRepository;
 import com.datastraw.rosteriq.repository.RosterRepository;
 import com.datastraw.rosteriq.repository.RosterSpecifications;
+import com.datastraw.rosteriq.scheduling.coverage.CoveragePlanner;
 import com.datastraw.rosteriq.scheduling.model.SchedulingFeasibilityResult;
 import com.datastraw.rosteriq.scheduling.service.MonthlyRosterGenerationService;
 import com.datastraw.rosteriq.scheduling.service.MonthlyRosterGenerationService.RosterGenerationResult;
@@ -48,6 +55,8 @@ public class RosterService {
     private final BrandRepository brandRepository;
     private final OperationalProcessRepository processRepository;
     private final BrandProcessRuleRepository ruleRepository;
+    private final CoverageRequirementRepository coverageRequirementRepository;
+    private final PublicHolidayRepository publicHolidayRepository;
     private final MonthlyRosterGenerationService generationService;
     private final SchedulingFeasibilityService feasibilityService;
 
@@ -58,6 +67,8 @@ public class RosterService {
             BrandRepository brandRepository,
             OperationalProcessRepository processRepository,
             BrandProcessRuleRepository ruleRepository,
+            CoverageRequirementRepository coverageRequirementRepository,
+            PublicHolidayRepository publicHolidayRepository,
             MonthlyRosterGenerationService generationService,
             SchedulingFeasibilityService feasibilityService) {
         this.rosterRepository = rosterRepository;
@@ -67,13 +78,40 @@ public class RosterService {
         this.brandRepository = brandRepository;
         this.processRepository = processRepository;
         this.ruleRepository = ruleRepository;
+        this.coverageRequirementRepository = coverageRequirementRepository;
+        this.publicHolidayRepository = publicHolidayRepository;
         this.generationService = generationService;
         this.feasibilityService = feasibilityService;
     }
 
     public Page<RosterDto.Response> list(Integer month, Integer year, UUID brandId, UUID podId,
             RosterStatus status, Pageable pageable) {
-        return rosterRepository.findAll(RosterSpecifications.filter(month, year, brandId, podId, status), pageable).map(this::toResponse);
+        AccountIdentity identity = AccountIdentity.current();
+        UUID effectivePodId = podId;
+        if (identity.role() == com.datastraw.rosteriq.entity.enums.UserRole.POD_LEAD) {
+            UUID leadPodId = podIdOf(identity);
+            if (leadPodId == null) {
+                return Page.empty(pageable);
+            }
+            if (podId != null && !leadPodId.equals(podId)) {
+                return Page.empty(pageable);
+            }
+            effectivePodId = leadPodId;
+        }
+        return rosterRepository
+                .findAll(RosterSpecifications.filter(month, year, brandId, effectivePodId, status), pageable)
+                .map(this::toResponse);
+    }
+
+    private UUID podIdOf(AccountIdentity identity) {
+        if (identity.employeeId() == null) {
+            return null;
+        }
+        Employee employee = employeeRepository.findById(identity.employeeId()).orElse(null);
+        if (employee == null || employee.getPod() == null) {
+            return null;
+        }
+        return employee.getPod().getId();
     }
 
     public RosterDto.Response get(UUID id) {
@@ -135,7 +173,8 @@ public class RosterService {
                 .orElseThrow(() -> new ResourceNotFoundException("Process not found: " + request.processId()));
         checkPodAccess(employee);
 
-        validateFeasibility(employee.getId(), brand.getId(), process.getId(), request.scheduledDate());
+        validateFeasibility(employee.getId(), brand.getId(), process.getId(), request.scheduledDate(),
+                roster.getRegion());
 
         RosterEntry entry = new RosterEntry();
         entry.setId(UUID.randomUUID());
@@ -176,7 +215,7 @@ public class RosterService {
         LocalDate date = request.scheduledDate() == null ? entry.getScheduledDate() : request.scheduledDate();
 
         checkPodAccess(employee);
-        validateFeasibility(employee.getId(), brand.getId(), process.getId(), date);
+        validateFeasibility(employee.getId(), brand.getId(), process.getId(), date, roster.getRegion());
 
         entry.setEmployee(employee);
         entry.setBrand(brand);
@@ -204,8 +243,8 @@ public class RosterService {
         doValidate(roster, true);
     }
 
-    private void validateFeasibility(UUID employeeId, UUID brandId, UUID processId, LocalDate date) {
-        SchedulingFeasibilityResult result = feasibilityService.evaluate(employeeId, brandId, processId, date);
+    private void validateFeasibility(UUID employeeId, UUID brandId, UUID processId, LocalDate date, String region) {
+        SchedulingFeasibilityResult result = feasibilityService.evaluate(employeeId, brandId, processId, date, region);
         if (!result.eligible()) {
             StringBuilder sb = new StringBuilder("Entry violates scheduling constraints: ");
             for (var v : result.violations()) {
@@ -223,7 +262,7 @@ public class RosterService {
         for (RosterEntry entry : entries) {
             SchedulingFeasibilityResult result = feasibilityService.evaluate(
                     entry.getEmployee().getId(), entry.getBrand().getId(),
-                    entry.getOperationalProcess().getId(), entry.getScheduledDate());
+                    entry.getOperationalProcess().getId(), entry.getScheduledDate(), roster.getRegion());
             if (!result.eligible()) {
                 for (var v : result.violations()) {
                     conflicts.add(new RosterDto.ConflictResponse(
@@ -235,47 +274,40 @@ public class RosterService {
             }
         }
 
-        // Coverage gaps
-        // Determine required operating dates from rules (all active rules for roster scope)
-        // For simplicity, check each distinct brand/process present in entries + rules.
-        // We'll iterate rules matching roster brand if present.
+        // Coverage gaps: same source of truth as generation (CoveragePlanner)
         List<com.datastraw.rosteriq.entity.BrandProcessRule> rules = roster.getBrand() == null
                 ? ruleRepository.findAll()
                 : ruleRepository.findByBrandId(roster.getBrand().getId());
         LocalDate firstDay = LocalDate.of(roster.getYear(), roster.getMonth(), 1);
         LocalDate lastDay = firstDay.withDayOfMonth(firstDay.lengthOfMonth());
+
+        Map<UUID, List<CoverageRequirement>> coverageByRule = new HashMap<>();
         for (com.datastraw.rosteriq.entity.BrandProcessRule rule : rules) {
-            if (rule.getBrand() == null || rule.getOperationalProcess() == null) {
-                continue;
+            if (rule.getId() != null) {
+                coverageByRule.put(rule.getId(), coverageRequirementRepository
+                        .findByBrandProcessRuleId(rule.getId()));
             }
-            if (!Boolean.TRUE.equals(rule.getActive())) {
-                continue;
-            }
-            for (LocalDate date = firstDay; !date.isAfter(lastDay); date = date.plusDays(1)) {
-                if (rule.getEffectiveFrom() == null || date.isBefore(rule.getEffectiveFrom())) {
-                    continue;
-                }
-                if (rule.getEffectiveTo() != null && date.isAfter(rule.getEffectiveTo())) {
-                    continue;
-                }
-                if (rule.getOperatingDays() == null || !rule.getOperatingDays().contains(date.getDayOfWeek())) {
-                    continue;
-                }
-                int minimum = rule.getDefaultMinimumStaff() == null ? 1 : rule.getDefaultMinimumStaff();
-                final LocalDate currentDate = date;
-                final UUID brandId = rule.getBrand().getId();
-                final UUID processId = rule.getOperationalProcess().getId();
-                long scheduled = entries.stream()
-                        .filter(e -> e.getBrand().getId().equals(brandId)
-                                && e.getOperationalProcess().getId().equals(processId)
-                                && e.getScheduledDate().equals(currentDate))
-                        .count();
-                if (scheduled < minimum) {
-                    conflicts.add(new RosterDto.ConflictResponse(
-                            "INSUFFICIENT_COVERAGE", RosterIssueSeverity.HARD, date, null,
-                            rule.getBrand().getId(), rule.getOperationalProcess().getId(),
-                            "Required " + minimum + " employees but " + scheduled + " scheduled.", true));
-                }
+        }
+        List<PublicHoliday> holidays = publicHolidayRepository.findAll();
+
+        Map<String, Long> scheduledBySlot = new HashMap<>();
+        for (RosterEntry entry : entries) {
+            scheduledBySlot.merge(
+                    entry.getBrand().getId() + "|" + entry.getOperationalProcess().getId()
+                            + "|" + entry.getScheduledDate(),
+                    1L, Long::sum);
+        }
+
+        for (CoveragePlanner.CoverageSlot slot : CoveragePlanner.build(
+                rules, firstDay, lastDay, holidays, roster.getRegion(), coverageByRule)) {
+            long scheduled = scheduledBySlot.getOrDefault(
+                    slot.brand().getId() + "|" + slot.process().getId() + "|" + slot.date(), 0L);
+            if (scheduled < slot.minimumStaff()) {
+                conflicts.add(new RosterDto.ConflictResponse(
+                        "INSUFFICIENT_COVERAGE", RosterIssueSeverity.HARD, slot.date(), null,
+                        slot.brand().getId(), slot.process().getId(),
+                        "Required " + slot.minimumStaff() + " employees but " + scheduled + " scheduled.",
+                        true));
             }
         }
 
@@ -284,13 +316,23 @@ public class RosterService {
 
         if (persist) {
             rosterIssueRepository.deleteAll(rosterIssueRepository.findByRosterId(roster.getId()));
+            Map<UUID, com.datastraw.rosteriq.entity.Brand> brandCache = new HashMap<>();
+            Map<UUID, com.datastraw.rosteriq.entity.OperationalProcess> processCache = new HashMap<>();
+            for (com.datastraw.rosteriq.entity.BrandProcessRule rule : rules) {
+                brandCache.put(rule.getBrand().getId(), rule.getBrand());
+                processCache.put(rule.getOperationalProcess().getId(), rule.getOperationalProcess());
+            }
             for (RosterDto.ConflictResponse c : conflicts) {
                 RosterIssue issue = new RosterIssue();
                 issue.setId(UUID.randomUUID());
                 issue.setRoster(roster);
                 issue.setIssueDate(c.date());
-                issue.setBrand(c.brandId() == null ? null : brandRepository.findById(c.brandId()).orElse(null));
-                issue.setOperationalProcess(c.processId() == null ? null : processRepository.findById(c.processId()).orElse(null));
+                issue.setBrand(c.brandId() == null ? null
+                        : brandCache.computeIfAbsent(c.brandId(),
+                                id -> brandRepository.findById(id).orElse(null)));
+                issue.setOperationalProcess(c.processId() == null ? null
+                        : processCache.computeIfAbsent(c.processId(),
+                                id -> processRepository.findById(id).orElse(null)));
                 issue.setIssueCode(c.issueCode());
                 issue.setSeverity(c.severity() == null ? RosterIssueSeverity.HARD : c.severity());
                 issue.setMessage(c.message());
@@ -336,8 +378,9 @@ public class RosterService {
 
     private void checkPodAccess(Roster roster) {
         AccountIdentity identity = AccountIdentity.current();
-        if (identity.role().name().equals("POD_LEAD") && roster.getPod() != null) {
-            if (roster.getPod().getLead() == null || !roster.getPod().getLead().getId().equals(identity.employeeId())) {
+        if (identity.role() == com.datastraw.rosteriq.entity.enums.UserRole.POD_LEAD) {
+            com.datastraw.rosteriq.entity.Pod pod = roster.getPod();
+            if (pod == null || pod.getLead() == null || !pod.getLead().getId().equals(identity.employeeId())) {
                 throw new org.springframework.security.access.AccessDeniedException("Roster outside your pod");
             }
         }

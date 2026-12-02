@@ -3,7 +3,7 @@ import { allPages, nameOf, services } from '../services/catalogs.js'
 import { label } from '../utils/format.js'
 import { Button, Dialog, Failure, Field } from './Workspace.jsx'
 
-export function RecordEditor({ title, fields, record = {}, save, onClose, onSaved, params = {}, action = 'Save changes' }) {
+export function RecordEditor({ title, fields, record = {}, save, onClose, onSaved, params = {}, action = 'Save changes', extraActions = null }) {
   const references = [...new Set(fields.map((field) => field[2]).filter((type) => typeof type === 'string' && services[type]))]
   const lookups = useQueries({
     queries: references.map((key) => ({
@@ -72,6 +72,7 @@ export function RecordEditor({ title, fields, record = {}, save, onClose, onSave
         {mutation.isError && <Failure error={mutation.error} />}
 
         <footer className="dialog-actions">
+          {extraActions}
           <Button type="button" onClick={onClose} disabled={mutation.isPending}>Cancel</Button>
           <Button type="submit" variant="primary" busy={mutation.isPending} disabled={mutation.isPending || lookups.some((query) => !query.isSuccess)}>
             {mutation.isPending ? 'Saving…' : action}

@@ -51,6 +51,11 @@ export const holidayService = {
 }
 
 export const assignmentService = {
+  list: (params) => apiClient.get(`${base}/assignments`, { params }).then((r) => r.data),
+  get: (id) => apiClient.get(`${base}/assignments/${id}`).then((r) => r.data),
+  create: (body) => apiClient.post(`${base}/assignments`, body).then((r) => r.data),
+  update: (id, body) => apiClient.put(`${base}/assignments/${id}`, body).then((r) => r.data),
+  end: (id, body) => apiClient.patch(`${base}/assignments/${id}/end`, body).then((r) => r.data),
   byEmployee: (id) => apiClient.get(`${base}/assignments/employee/${id}`).then((r) => r.data),
 }
 export const weeklyOffService = {

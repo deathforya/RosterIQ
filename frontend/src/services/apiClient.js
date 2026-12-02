@@ -16,22 +16,34 @@ apiClient.interceptors.request.use((config) => {
   return config
 })
 
+function notify(message) {
+  localStorage.setItem('rosteriq_authError', message)
+  window.dispatchEvent(new CustomEvent('rosteriq:toast', { detail: message }))
+}
+
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
     const status = error?.response?.status
+    const url = error?.config?.url || ''
     if (status === 401) {
-      localStorage.removeItem('rosteriq_token')
-      localStorage.removeItem('rosteriq_user')
-      localStorage.setItem('rosteriq_authError', 'Session expired. Please log in again.')
+      const isLogin = url.includes('/auth/login')
+      if (isLogin) {
+        notify('Incorrect email or password.')
+      } else {
+        localStorage.removeItem('rosteriq_token')
+        localStorage.removeItem('rosteriq_user')
+        notify('Session expired. Please log in again.')
+        window.dispatchEvent(new CustomEvent('rosteriq:unauthorized'))
+      }
     } else if (status === 403) {
-      localStorage.setItem('rosteriq_authError', 'You do not have permission to perform this action.')
+      notify('You do not have permission to perform this action.')
     } else if (status === 404) {
-      localStorage.setItem('rosteriq_authError', 'The requested resource was not found.')
+      notify('The requested resource was not found.')
     } else if (status === 409) {
-      localStorage.setItem('rosteriq_authError', 'Conflict: ' + (error?.response?.data?.message || ''))
+      notify('Conflict: ' + (error?.response?.data?.message || ''))
     } else if (status >= 500) {
-      localStorage.setItem('rosteriq_authError', 'Server error. Try again later.')
+      notify('Server error. Try again later.')
     }
     return Promise.reject(error)
   }

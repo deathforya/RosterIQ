@@ -5,6 +5,7 @@ import LoginPage from './pages/LoginPage.jsx'
 import OverviewPage from './pages/OverviewPage.jsx'
 import RosterPage from './pages/RosterPage.jsx'
 import EmployeesPage from './pages/EmployeesPage.jsx'
+import AssignmentsPage from './pages/AssignmentsPage.jsx'
 import BrandsPage from './pages/BrandsPage.jsx'
 import ProcessesPage from './pages/ProcessesPage.jsx'
 import PodsPage from './pages/PodsPage.jsx'
@@ -22,6 +23,7 @@ function App() {
           <Route path="/overview" element={<OverviewPage />} />
           <Route path="/roster" element={<RosterPage />} />
           <Route path="/employees" element={<EmployeesPage />} />
+          <Route path="/assignments" element={<AssignmentsPage />} />
           <Route path="/brands" element={<BrandsPage />} />
           <Route path="/processes" element={<ProcessesPage />} />
           <Route path="/pods" element={<PodsPage />} />

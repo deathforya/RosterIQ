@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, Filter } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Filter, Plus } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth.js'
 import {
   assignmentService,
@@ -30,9 +30,16 @@ import {
   Select,
   Status,
 } from '../components/Workspace.jsx'
+import { RecordEditor } from '../components/RecordEditor.jsx'
 
 const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const views = ['company', 'pod', 'brand', 'process', 'employee']
+const entryFields = [
+  ['employeeId', 'Employee', 'employees'],
+  ['brandId', 'Brand', 'brands'],
+  ['processId', 'Process', 'processes'],
+  ['scheduledDate', 'Scheduled date', 'date'],
+]
 
 export default function RosterPage() {
   const [params, setParams] = useSearchParams()
@@ -48,7 +55,8 @@ export default function RosterPage() {
   const [processId, setProcessId] = useState('')
   const [employeeId, setEmployeeId] = useState('')
   const [selectedRosterId, setSelectedRosterId] = useState(params.get('id') || null)
-  const [pendingEntry, setPendingEntry] = useState(null)
+  const [entryDialog, setEntryDialog] = useState(null)
+  const [removing, setRemoving] = useState(false)
 
   useEffect(() => {
     setParams((current) => {
@@ -62,9 +70,9 @@ export default function RosterPage() {
   }, [month, year, selectedRosterId, setParams])
 
   const brands = useQuery({ queryKey: ['brands'], queryFn: () => brandService.list({ size: 100 }) })
-  const pods = useQuery({ queryKey: ['pods'], queryFn: () => podService.list({ size: 100 }) })
+  const pods = useQuery({ queryKey: ['pods'], queryFn: () => podService.list({ size: 100 }), enabled: canManage })
   const processes = useQuery({ queryKey: ['processes'], queryFn: () => processService.list({ size: 100 }) })
-  const employees = useQuery({ queryKey: ['employees'], queryFn: () => employeeService.list({ size: 200 }) })
+  const employees = useQuery({ queryKey: ['employees'], queryFn: () => employeeService.list({ size: 200 }), enabled: canManage })
 
   const listParams = {
     month,
@@ -88,38 +96,29 @@ export default function RosterPage() {
     enabled: Boolean(rosterId),
   })
 
+  const invalidateRoster = (id = rosterId) => {
+    queryClient.invalidateQueries({ queryKey: ['rosters'] })
+    queryClient.invalidateQueries({ queryKey: ['rosterEntries', id] })
+    queryClient.invalidateQueries({ queryKey: ['rosterConflicts', id] })
+  }
+
   const generate = useMutation({
     mutationFn: () => rosterService.generate({
       month,
       year,
-      brandId: brandId || null,
-      podId: podId || null,
+      brandId: view === 'brand' ? brandId || null : null,
+      podId: view === 'pod' ? podId || null : null,
       region: 'IN',
     }),
     onSuccess: (data) => {
       setSelectedRosterId(data.rosterId)
-      queryClient.invalidateQueries({ queryKey: ['rosters'] })
-      queryClient.invalidateQueries({ queryKey: ['rosterEntries', data.rosterId] })
-      queryClient.invalidateQueries({ queryKey: ['rosterConflicts', data.rosterId] })
+      invalidateRoster(data.rosterId)
     },
   })
 
   const validate = useMutation({
     mutationFn: () => rosterService.validate(rosterId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['rosters'] })
-      queryClient.invalidateQueries({ queryKey: ['rosterEntries', rosterId] })
-      queryClient.invalidateQueries({ queryKey: ['rosterConflicts', rosterId] })
-    },
-  })
-
-  const deleteEntry = useMutation({
-    mutationFn: (entryId) => rosterService.deleteEntry(rosterId, entryId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['rosters'] })
-      queryClient.invalidateQueries({ queryKey: ['rosterEntries', rosterId] })
-      queryClient.invalidateQueries({ queryKey: ['rosterConflicts', rosterId] })
-    },
+    onSuccess: () => invalidateRoster(),
   })
 
   const calendarDays = useMemo(() => {
@@ -140,8 +139,12 @@ export default function RosterPage() {
     if (view === 'process' && processId) list = list.filter((entry) => entry.processId === processId)
     if (view === 'employee' && employeeId) list = list.filter((entry) => entry.employeeId === employeeId)
     if (view === 'brand' && brandId) list = list.filter((entry) => entry.brandId === brandId)
+    if (view === 'pod' && podId && employees.data) {
+      const podOf = new Map((employees.data.content || []).map((employee) => [employee.id, employee.podId]))
+      list = list.filter((entry) => podOf.get(entry.employeeId) === podId)
+    }
     return list
-  }, [entries.data, view, processId, employeeId, brandId])
+  }, [entries.data, view, processId, employeeId, brandId, podId, employees.data])
 
   const employeeRows = useMemo(() => {
     const rows = new Map()
@@ -322,7 +325,14 @@ export default function RosterPage() {
                     <h2>{label(view)} schedule</h2>
                     <p>{period(activeRoster)} · {filteredEntries.length} displayed entries</p>
                   </div>
-                  <Filter size={17} aria-hidden="true" />
+                  <div className="panel-title-actions">
+                    {canManage && rosterId && (
+                      <Button onClick={() => setEntryDialog({ mode: 'create' })}>
+                        <Plus size={15} aria-hidden="true" /> Add entry
+                      </Button>
+                    )}
+                    <Filter size={17} aria-hidden="true" />
+                  </div>
                 </div>
 
                 {entries.isPending ? (
@@ -354,11 +364,23 @@ export default function RosterPage() {
                                     <button
                                       type="button"
                                       className={`roster-cell ${canManage ? 'editable' : ''}`}
-                                      title={`${entry.brandName} / ${entry.processName} on ${entry.scheduledDate}`}
+                                      title={canManage
+                                        ? `Edit ${entry.brandName} / ${entry.processName} on ${entry.scheduledDate}`
+                                        : `${entry.brandName} / ${entry.processName} on ${entry.scheduledDate}`}
                                       disabled={!canManage}
-                                      onClick={() => canManage && setPendingEntry(entry)}
+                                      onClick={() => canManage && setEntryDialog({ mode: 'edit', entry })}
                                     >
                                       {String(entry.brandName || '—').slice(0, 3).toUpperCase()}
+                                    </button>
+                                  ) : canManage ? (
+                                    <button
+                                      type="button"
+                                      className="roster-cell-empty"
+                                      title={`Add entry on ${day.key}`}
+                                      aria-label={`Add roster entry for ${row.name} on ${day.key}`}
+                                      onClick={() => setEntryDialog({ mode: 'create', date: day.key, employeeId: row.id })}
+                                    >
+                                      ·
                                     </button>
                                   ) : (
                                     <span className="roster-cell-empty" aria-hidden="true">·</span>
@@ -445,14 +467,38 @@ export default function RosterPage() {
         )}
       </Result>
 
-      {pendingEntry && (
+      {entryDialog && !removing && rosterId && (
+        <RecordEditor
+          title={entryDialog.mode === 'create' ? 'Add roster entry' : 'Edit roster entry'}
+          fields={entryFields}
+          record={entryDialog.entry || { scheduledDate: entryDialog.date || '', employeeId: entryDialog.employeeId || '' }}
+          action={entryDialog.mode === 'create' ? 'Add entry' : 'Save changes'}
+          save={(body) => (entryDialog.mode === 'create'
+            ? rosterService.createEntry(rosterId, body)
+            : rosterService.updateEntry(rosterId, entryDialog.entry.id, body))}
+          onClose={() => setEntryDialog(null)}
+          onSaved={() => {
+            setEntryDialog(null)
+            invalidateRoster()
+          }}
+          extraActions={entryDialog.mode === 'edit' && (
+            <Button variant="danger" onClick={() => setRemoving(true)}>Remove entry</Button>
+          )}
+        />
+      )}
+
+      {removing && entryDialog?.entry && (
         <ConfirmDialog
           title="Remove roster entry?"
-          description={`${pendingEntry.brandName} / ${pendingEntry.processName} on ${pendingEntry.scheduledDate}`}
+          description={`${entryDialog.entry.brandName} / ${entryDialog.entry.processName} on ${entryDialog.entry.scheduledDate}`}
           action="Remove entry"
-          save={() => deleteEntry.mutateAsync(pendingEntry.id)}
-          onClose={() => setPendingEntry(null)}
-          onSaved={() => setPendingEntry(null)}
+          save={() => rosterService.deleteEntry(rosterId, entryDialog.entry.id)}
+          onClose={() => setRemoving(false)}
+          onSaved={() => {
+            setRemoving(false)
+            setEntryDialog(null)
+            invalidateRoster()
+          }}
         />
       )}
     </>

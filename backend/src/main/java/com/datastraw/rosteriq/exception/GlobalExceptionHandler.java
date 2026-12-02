@@ -45,7 +45,8 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler({org.springframework.dao.DataIntegrityViolationException.class,
-            org.springframework.dao.OptimisticLockingFailureException.class})
+            org.springframework.dao.OptimisticLockingFailureException.class,
+            org.springframework.dao.ConcurrencyFailureException.class})
     public ResponseEntity<ApiError> conflict(RuntimeException ex, HttpServletRequest request) {
         return buildResponse(HttpStatus.CONFLICT, "Record conflicts with existing data", request, Map.of());
     }

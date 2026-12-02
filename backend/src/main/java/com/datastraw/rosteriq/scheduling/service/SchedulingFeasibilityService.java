@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.datastraw.rosteriq.entity.Brand;
 import com.datastraw.rosteriq.entity.Employee;
@@ -27,6 +28,7 @@ import com.datastraw.rosteriq.scheduling.model.SchedulingFeasibilityRequest;
 import com.datastraw.rosteriq.scheduling.model.SchedulingFeasibilityResult;
 
 @Service
+@Transactional(readOnly = true)
 public class SchedulingFeasibilityService {
 
     private final EmployeeRepository employeeRepository;
@@ -65,12 +67,19 @@ public class SchedulingFeasibilityService {
     }
 
     public SchedulingFeasibilityResult evaluate(UUID employeeId, UUID brandId, UUID processId, LocalDate date) {
+        return evaluate(employeeId, brandId, processId, date, null);
+    }
+
+    public SchedulingFeasibilityResult evaluate(UUID employeeId, UUID brandId, UUID processId, LocalDate date,
+            String region) {
         Employee employee = employeeRepository.findById(employeeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found: " + employeeId));
         Brand brand = brandRepository.findById(brandId)
                 .orElseThrow(() -> new ResourceNotFoundException("Brand not found: " + brandId));
         OperationalProcess process = operationalProcessRepository.findById(processId)
                 .orElseThrow(() -> new ResourceNotFoundException("Operational process not found: " + processId));
+
+        var activeRule = brandProcessRuleRepository.findActiveRuleOnDate(brandId, processId, date);
 
         SchedulingFeasibilityRequest request = SchedulingFeasibilityRequest.builder()
                 .employeeId(employeeId)
@@ -85,11 +94,11 @@ public class SchedulingFeasibilityService {
                 .availabilities(employeeAvailabilityRepository.findByEmployeeId(employeeId))
                 .leaves(leaveRequestRepository.findByEmployeeId(employeeId))
                 .holidays(publicHolidayRepository.findByDate(date))
-                .brandProcessRule(brandProcessRuleRepository.findActiveRuleOnDate(brandId, processId, date).orElse(null))
-                .coverageRequirements(brandProcessRuleRepository.findActiveRuleOnDate(brandId, processId, date)
+                .brandProcessRule(activeRule.orElse(null))
+                .coverageRequirements(activeRule
                         .map(rule -> coverageRequirementRepository.findByBrandProcessRuleId(rule.getId()))
                         .orElse(List.of()))
-                .region(null)
+                .region(region)
                 .availableEligibleStaffCount(null)
                 .build();
 

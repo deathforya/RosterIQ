@@ -47,6 +47,7 @@ import com.datastraw.rosteriq.repository.PublicHolidayRepository;
 import com.datastraw.rosteriq.repository.RosterEntryRepository;
 import com.datastraw.rosteriq.repository.RosterIssueRepository;
 import com.datastraw.rosteriq.repository.RosterRepository;
+import com.datastraw.rosteriq.scheduling.coverage.CoveragePlanner;
 import com.datastraw.rosteriq.scheduling.engine.SchedulingFeasibilityEngine;
 import com.datastraw.rosteriq.scheduling.model.SchedulingFeasibilityRequest;
 import com.datastraw.rosteriq.scheduling.model.SchedulingFeasibilityResult;
@@ -179,29 +180,20 @@ public class MonthlyRosterGenerationService {
         LocalDate firstDay = LocalDate.of(year, month, 1);
         LocalDate lastDay = firstDay.withDayOfMonth(firstDay.lengthOfMonth());
 
-        List<Requirement> requirements = new ArrayList<>();
+        Map<UUID, List<CoverageRequirement>> coverageByRule = new HashMap<>();
         for (BrandProcessRule rule : scopedRules) {
-            if (rule.getBrand() == null || rule.getOperationalProcess() == null) {
-                continue;
+            if (rule.getId() != null) {
+                coverageByRule.put(rule.getId(), coverageRequirementsFor(rule));
             }
-            for (LocalDate date = firstDay; !date.isAfter(lastDay); date = date.plusDays(1)) {
-                if (!isActiveOnDate(rule, date)) {
-                    continue;
-                }
-                if (rule.getOperatingDays() == null || !rule.getOperatingDays().contains(date.getDayOfWeek())) {
-                    continue;
-                }
-                boolean holiday = isHoliday(allHolidays, region, date);
-                if (holiday && rule.getHolidayPolicy().name().equals("HOLIDAYS_OFF")) {
-                    continue;
-                }
-                int minimumStaff = resolveMinimum(rule, date);
-                if (minimumStaff <= 0) {
-                    minimumStaff = rule.getDefaultMinimumStaff() == null ? 1 : rule.getDefaultMinimumStaff();
-                }
-                Requirement req = new Requirement(rule.getBrand(), rule.getOperationalProcess(), rule, date, minimumStaff);
-                requirements.add(req);
-            }
+        }
+
+        List<CoveragePlanner.CoverageSlot> slots = CoveragePlanner.build(
+                scopedRules, firstDay, lastDay, allHolidays, region, coverageByRule);
+
+        List<Requirement> requirements = new ArrayList<>();
+        for (CoveragePlanner.CoverageSlot slot : slots) {
+            requirements.add(new Requirement(slot.brand(), slot.process(), slot.rule(),
+                    slot.date(), slot.minimumStaff()));
         }
 
         for (Requirement req : requirements) {
@@ -220,7 +212,7 @@ public class MonthlyRosterGenerationService {
                         .leaves(leavesByEmployee.getOrDefault(emp.getId(), List.of()))
                         .holidays(allHolidays)
                         .brandProcessRule(req.rule)
-                        .coverageRequirements(coverageRequirementsFor(req.rule))
+                        .coverageRequirements(coverageByRule.getOrDefault(req.rule.getId(), List.of()))
                         .region(region)
                         .availableEligibleStaffCount(null)
                         .build();
@@ -246,6 +238,7 @@ public class MonthlyRosterGenerationService {
         roster.setId(UUID.randomUUID());
         roster.setMonth(month);
         roster.setYear(year);
+        roster.setRegion(region);
         roster.setBrand(brandId == null ? null : brandRepository.findById(brandId).orElse(null));
         roster.setPod(podId == null ? null : podRepository.findById(podId).orElse(null));
         roster.setStatus(RosterStatus.DRAFT);
@@ -283,7 +276,7 @@ public class MonthlyRosterGenerationService {
                 workload.put(emp.getId(), workload.getOrDefault(emp.getId(), 0) + 1);
             }
             if (chosen.size() < req.minimumStaff) {
-                uncoveredCount += (req.minimumStaff - chosen.size());
+                uncoveredCount++;
                 RosterIssue issue = new RosterIssue();
                 issue.setId(UUID.randomUUID());
                 issue.setRoster(roster);
@@ -315,70 +308,11 @@ public class MonthlyRosterGenerationService {
         return new RosterGenerationResult(roster.getId(), entries.size(), uncoveredCount, issues.size());
     }
 
-    private boolean isActiveOnDate(BrandProcessRule rule, LocalDate date) {
-        if (rule == null || !Boolean.TRUE.equals(rule.getActive())) {
-            return false;
-        }
-        if (rule.getEffectiveFrom() == null || date.isBefore(rule.getEffectiveFrom())) {
-            return false;
-        }
-        if (rule.getEffectiveTo() != null && date.isAfter(rule.getEffectiveTo())) {
-            return false;
-        }
-        return true;
-    }
-
-    private int resolveMinimum(BrandProcessRule rule, LocalDate date) {
-        int minimum = rule.getDefaultMinimumStaff() == null ? 0 : rule.getDefaultMinimumStaff();
-        List<CoverageRequirement> reqs = coverageRequirementRepository.findByBrandProcessRuleId(rule.getId());
-        CoverageRequirement selected = null;
-        for (CoverageRequirement cr : reqs) {
-            if (cr.getDayOfWeek() != date.getDayOfWeek()) {
-                continue;
-            }
-            if (cr.getEffectiveFrom() == null || date.isBefore(cr.getEffectiveFrom())) {
-                continue;
-            }
-            if (cr.getEffectiveTo() != null && date.isAfter(cr.getEffectiveTo())) {
-                continue;
-            }
-            if (selected == null || (cr.getEffectiveFrom() != null && (selected.getEffectiveFrom() == null
-                    || cr.getEffectiveFrom().isAfter(selected.getEffectiveFrom())))) {
-                selected = cr;
-            }
-        }
-        if (selected != null) {
-            minimum = selected.getMinimumStaff();
-        }
-        return minimum;
-    }
-
     private List<CoverageRequirement> coverageRequirementsFor(BrandProcessRule rule) {
         if (rule == null || rule.getId() == null) {
             return List.of();
         }
         return coverageRequirementRepository.findByBrandProcessRuleId(rule.getId());
-    }
-
-    private boolean isHoliday(List<PublicHoliday> holidays, String region, LocalDate date) {
-        String normalizedRegion = region == null ? null : region.trim().toUpperCase();
-        if (normalizedRegion != null && normalizedRegion.isEmpty()) {
-            normalizedRegion = null;
-        }
-        for (PublicHoliday h : holidays) {
-            if (h.getDate() == null || !h.getDate().equals(date)) {
-                continue;
-            }
-            String hr = h.getRegion();
-            String normalizedHolidayRegion = (hr == null || hr.trim().isEmpty()) ? null : hr.trim().toUpperCase();
-            if (normalizedHolidayRegion == null) {
-                return true;
-            }
-            if (normalizedRegion != null && normalizedHolidayRegion.equals(normalizedRegion)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private Map<UUID, List<EmployeeAssignment>> groupAssignments(List<EmployeeAssignment> all) {

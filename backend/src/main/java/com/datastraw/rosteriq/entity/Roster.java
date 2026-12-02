@@ -65,6 +65,9 @@ public class Roster extends AbstractAuditableEntity {
     @Column(name = "generated_at")
     private LocalDateTime generatedAt;
 
+    @Column(name = "region", length = 64)
+    private String region;
+
     @Column(name = "created_by")
     private UUID createdBy;
 

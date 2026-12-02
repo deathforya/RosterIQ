@@ -34,17 +34,16 @@ export default function Directory({ kind }) {
   const params = {
     page,
     size: 15,
-    sort: kind === 'employees' ? 'firstName,asc' : kind === 'holidays' ? 'date,asc' : 'name,asc',
-    [kind === 'holidays' ? 'region' : 'search']: search || undefined,
+    sort: schema.sort || (kind === 'employees' ? 'firstName,asc' : kind === 'holidays' ? 'date,asc' : 'name,asc'),
+    ...(schema.noSearch ? {} : { [kind === 'holidays' ? 'region' : 'search']: search || undefined }),
     status: status || undefined,
   }
 
   const query = useQuery({
     queryKey: [kind, 'directory', params, user?.employeeId],
-    enabled: !restricted || !!user?.employeeId,
     queryFn: async () => {
       if (!restricted) return service.list(params)
-      if (!user.employeeId) return { content: [], totalPages: 0, totalElements: 0 }
+      if (!user?.employeeId) return { content: [], totalPages: 0, totalElements: 0 }
       const employee = await services.employees.get(user.employeeId)
       if (kind === 'pods') {
         if (!employee.podId) return { content: [], totalPages: 0, totalElements: 0 }
@@ -68,16 +67,13 @@ export default function Directory({ kind }) {
   const title = label(kind)
   const hasStatus = schema.fields.some((field) => field[0] === 'status')
   const fields = schema.fields.filter((field) => !(kind === 'pods' && mode === 'new' && field[0] === 'leadEmployeeId'))
-  const detailPairs = schema.fields.map(([key, titleText]) => [
-    titleText,
-    key === 'podId'
-      ? item.podName
-      : key === 'leadEmployeeId'
-        ? item.leadName
-        : key === 'status'
-          ? label(item.status)
-          : item[key],
-  ])
+  const detailPairs = schema.fields.map(([key, titleText]) => {
+    if (key === 'status') return [titleText, label(item.status)]
+    if (key === 'leadEmployeeId') return [titleText, item.leadName]
+    const nameKey = `${key.slice(0, -2)}Name`
+    if (key.endsWith('Id') && item[nameKey] != null) return [titleText, item[nameKey]]
+    return [titleText, item[key]]
+  })
 
   return (
     <>
@@ -97,20 +93,22 @@ export default function Directory({ kind }) {
           </div>
         </div>
 
-        {!restricted && (
+        {!restricted && (!schema.noSearch || hasStatus) && (
           <div className="toolbar">
-            <label className="search">
-              <Search size={16} aria-hidden="true" />
-              <input
-                aria-label={`Search ${kind}`}
-                placeholder={kind === 'holidays' ? 'Filter by region' : `Search ${kind}…`}
-                value={search}
-                onChange={(event) => {
-                  setPage(0)
-                  setSearch(event.target.value)
-                }}
-              />
-            </label>
+            {!schema.noSearch && (
+              <label className="search">
+                <Search size={16} aria-hidden="true" />
+                <input
+                  aria-label={`Search ${kind}`}
+                  placeholder={kind === 'holidays' ? 'Filter by region' : `Search ${kind}…`}
+                  value={search}
+                  onChange={(event) => {
+                    setPage(0)
+                    setSearch(event.target.value)
+                  }}
+                />
+              </label>
+            )}
             {hasStatus && (
               <select aria-label="Filter status" value={status} onChange={(event) => { setPage(0); setStatus(event.target.value) }}>
                 <option value="">All statuses</option>
@@ -148,6 +146,9 @@ export default function Directory({ kind }) {
               {kind === 'holidays' && (
                 <Button variant="danger" onClick={() => setMode('delete')}>Delete holiday</Button>
               )}
+              {kind === 'assignments' && item.status === 'ACTIVE' && item.effectiveTo == null && (
+                <Button onClick={() => setMode('end')}>End assignment</Button>
+              )}
               <Button variant="primary" onClick={() => setMode('edit')}>
                 <Pencil size={15} aria-hidden="true" /> Edit {schema.singular}
               </Button>
@@ -161,8 +162,20 @@ export default function Directory({ kind }) {
           title={`${mode === 'new' ? 'Add' : 'Edit'} ${schema.singular}`}
           fields={fields}
           record={item}
-          params={{ employees: { podId: item.id } }}
+          params={kind === 'pods' ? { employees: { podId: item.id } } : {}}
           save={(body) => (mode === 'new' ? service.create(body) : service.update(item.id, body))}
+          onClose={close}
+          onSaved={done}
+        />
+      )}
+
+      {mode === 'end' && (
+        <RecordEditor
+          title="End assignment"
+          fields={[['effectiveTo', 'End date', 'date']]}
+          record={item}
+          action="End assignment"
+          save={(body) => service.end(item.id, body)}
           onClose={close}
           onSaved={done}
         />
