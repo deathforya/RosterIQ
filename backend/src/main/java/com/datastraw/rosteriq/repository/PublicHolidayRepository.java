@@ -16,5 +16,7 @@ public interface PublicHolidayRepository extends JpaRepository<PublicHoliday, UU
 
     List<PublicHoliday> findByDate(LocalDate date);
 
+    List<PublicHoliday> findByDateBetween(LocalDate firstDay, LocalDate lastDay);
+
     List<PublicHoliday> findByRegionAndDateBetween(String region, LocalDate fromDate, LocalDate toDate);
 }

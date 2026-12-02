@@ -3,6 +3,7 @@ package com.datastraw.rosteriq.repository;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -24,4 +25,7 @@ public interface EmployeeAvailabilityRepository extends JpaRepository<EmployeeAv
     List<EmployeeAvailability> findByEmployeeId(UUID employeeId);
 
     List<EmployeeAvailability> findByDate(LocalDate date);
+
+    List<EmployeeAvailability> findByEmployeeIdInAndDateBetween(Set<UUID> employeeIds,
+            LocalDate firstDay, LocalDate lastDay);
 }
