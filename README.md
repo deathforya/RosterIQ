@@ -1,18 +1,27 @@
 # RosterIQ
 
-RosterIQ generates and validates monthly coverage across D2C brands, processes, and operational pods. Operations managers can configure working rules, review coverage by date, and adjust a draft before publishing it.
+RosterIQ helps operations teams build and validate monthly rosters for D2C brands. It combines client calendars, staffing minimums, and employee availability into a draft roster that managers can review, edit, and publish.
 
 - [Hosted application](https://roster-iq-ivory.vercel.app/)
 - [Hosted API health](https://rosteriq-backend-g4tx.onrender.com/api/health)
-- [December 2026 sample roster](https://roster-iq-ivory.vercel.app/roster?month=12&year=2026)
+- [December 2026 demo roster](https://roster-iq-ivory.vercel.app/roster?month=12&year=2026)
 
-The hosted demo requires sign-in. Use the reviewer credentials shared with the submission.
+The hosted demo requires a RosterIQ account. The December draft contains **1,308 assignments** and **46 uncovered requirements** for review. Its fictional dataset includes **32 employees, 25 brands, and 3 pods**. Twenty brands each have one dedicated employee.
+
+## What you can do
+
+- Generate a monthly roster and view it by company, pod, brand, process, or employee.
+- Set operating days, holiday policies, minimum coverage, shift times, weekly offs, and employee availability.
+- Review coverage gaps, overlapping shifts, and daily allocation conflicts. Validate manual edits and find eligible replacements for uncovered work.
+- Review leave and comp-off requests. RosterIQ records the reviewer account and prevents reviewers with an employee profile from approving their own requests.
 
 ## Local setup
 
-Use Java 21 or later, Node.js 22.12 or later, and PostgreSQL. Create an empty PostgreSQL database and a role with permission to create tables in it. Flyway applies the schema at startup.
+Install Java 21 or later, Node.js 22.12 or later, and PostgreSQL. Create an empty PostgreSQL database and a role that can create tables. Flyway applies the schema at startup.
 
-From `backend`, copy `.env.example` to `.env`. Set the database URL, username and password, and supply a Base64-encoded signing key. In PowerShell, generate one with:
+### Backend
+
+Copy [backend/.env.example](backend/.env.example) to `backend/.env`. Set `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD` for your local database. Set `JWT_SECRET` to a Base64-encoded 32-byte key. Generate one with `openssl rand -base64 32` or run this in PowerShell.
 
 ```powershell
 $jwtBytes = New-Object byte[] 32
@@ -22,14 +31,20 @@ $jwtRandom.Dispose()
 [Convert]::ToBase64String($jwtBytes)
 ```
 
-For a fresh local demo, set `ROSTERIQ_DEMO_SEED_ENABLED=true` and optionally set `ROSTERIQ_DEMO_SEED_ANCHOR_DATE` to the first day of the month you want to show. Set `ROSTERIQ_ADMIN_BOOTSTRAP_ENABLED=true` and supply a local admin username and password in the bootstrap variables. Disable bootstrap after creating the account. The demo seeder only runs against an empty domain database. It preserves existing data.
+For a fresh local demo, set `ROSTERIQ_DEMO_SEED_ENABLED=true`. Set `ROSTERIQ_DEMO_SEED_ANCHOR_DATE=2026-12-01` to reproduce the December walkthrough. The seed runs only when the scheduling tables are empty.
+
+To create a local admin account, set `ROSTERIQ_ADMIN_BOOTSTRAP_ENABLED=true` and choose values for `ROSTERIQ_ADMIN_USERNAME` and `ROSTERIQ_ADMIN_PASSWORD` in your local `.env`. After the first successful startup, set the bootstrap flag back to `false`.
 
 ```powershell
 cd backend
 .\mvnw.cmd spring-boot:run
 ```
 
-In a separate terminal, copy `frontend/.env.example` to `frontend/.env` and start the client:
+On macOS or Linux, run `./mvnw spring-boot:run` from `backend`. The API runs on port 8080 by default.
+
+### Frontend
+
+Copy [frontend/.env.example](frontend/.env.example) to `frontend/.env`. The example points the frontend to the local API on port 8080. Start Vite in a separate terminal.
 
 ```powershell
 cd frontend
@@ -37,9 +52,7 @@ npm ci
 npm run dev
 ```
 
-Open [the local frontend](http://localhost:5173) and sign in with your configured account. On macOS or Linux, use `./mvnw spring-boot:run` for the backend. The backend runs on port 8080 by default.
-
-An admin or operations manager can approve an employee's leave or comp-off without having a linked employee profile. Leave decisions record the reviewer account, and linked reviewers cannot approve their own requests.
+Open [the local frontend](http://localhost:5173) and sign in with your local account.
 
 ## Approach
 
@@ -56,11 +69,14 @@ React presents the roster and scheduling controls. Spring Boot applies the clien
 
 ## Demo walkthrough
 
-1. Generate a company roster for the seeded month. Show the calendar, then open a brand or a process view and compare coverage for a Sunday and the seeded public holiday.
-2. Pick a working date for Aanya Mehta on Morrow & Loom, the fictional home textiles client she covers. In **Scheduling rules → Availability**, add an unavailable override for her on that date.
-3. Return to **Roster**, select that brand and date in **Daily coverage**, and show both the availability conflict and the uncovered staffing count. Open **Find cover** to show the current eligible options.
-4. Give another employee with room in their schedule a one-day assignment to the affected brand and process. Use **Find cover** to replace the unavailable employee, and show that coverage for that slot recovers.
+The hosted demo already has a December 2026 draft. Use a fresh local demo to repeat the generation and editing steps.
+
+1. In **Roster**, select **Company**, **December 2026**, and holiday region `IN`, then select **Generate roster**. Inspect the calendar and the coverage findings in the draft.
+2. Switch to the **Brand** view for **Morrow & Loom**. In **Daily coverage**, compare December 10, when only Customer Support operates, with Sunday, December 13, when both processes operate. On December 14, **Ivory Spindle** shows a two-person Customer Support minimum.
+3. In **Scheduling rules → Availability**, mark **Aanya Mehta** unavailable on December 17. Return to Morrow & Loom, validate the draft, and check **Daily coverage**. Both processes show a shortage for that day.
+4. Add one-day assignments for an available relief employee with enough remaining capacity. Use **Find cover** for each process to replace the unavailable employee, then confirm both slots show **Covered**.
 
 ## Verification
 
-Run `.\mvnw.cmd test` from `backend`, and `npm run lint` and `npm run build` from `frontend`.
+- Backend tests and package build from `backend` with `.\mvnw.cmd verify` on Windows or `./mvnw verify` on macOS and Linux.
+- Frontend checks from `frontend` with `npm run lint` and `npm run build`.
