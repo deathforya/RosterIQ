@@ -4,6 +4,9 @@ RosterIQ generates and validates monthly coverage across D2C brands, processes, 
 
 - [Hosted application](https://roster-iq-ivory.vercel.app/)
 - [Hosted API health](https://rosteriq-backend-g4tx.onrender.com/api/health)
+- [December 2026 sample roster](https://roster-iq-ivory.vercel.app/roster?month=12&year=2026)
+
+The hosted demo requires sign-in. Use the reviewer credentials shared with the submission.
 
 ## Local setup
 
@@ -39,6 +42,8 @@ Open [the local frontend](http://localhost:5173) and sign in with your configure
 An admin or operations manager can approve an employee's leave or comp-off without having a linked employee profile. Leave decisions record the reviewer account, and linked reviewers cannot approve their own requests.
 
 ## Approach
+
+React presents the roster and scheduling controls. Spring Boot applies the client rules, checks employee eligibility, and stores drafts and unresolved coverage gaps in PostgreSQL. The scheduler proposes assignments and eligible replacements, while managers review the gaps and decide when to publish.
 
 1. **Data model.** Employees belong to pods, and a pod has an employee lead. Effective-dated assignments link an employee to a brand and process, with a percentage of daily capacity. Operating rules define client calendars and optional same-day shift windows. Coverage overrides raise or lower a rule's staffing target for a particular weekday.
 2. **Generation and validation.** The Spring Boot scheduler derives a coverage target for every required brand, process, and day. It fills the targets with the fewest eligible employees first, respects daily allocation and overlapping time windows, and balances work among otherwise equivalent candidates. Validation rechecks the current inputs and counts eligible employees toward coverage. The React client exposes the results as a calendar and a daily coverage table.
