@@ -227,12 +227,15 @@ export default function RosterPage() {
     || holiday.region.trim().toUpperCase() === activeRoster?.region?.trim().toUpperCase())
   const conflicts = review.data?.conflicts || []
   const coverage = review.data?.coverage || []
+  const otherBlockers = conflicts.filter((conflict) => conflict.blocking && conflict.issueCode !== 'INSUFFICIENT_COVERAGE').length
+  const preferences = conflicts.filter((conflict) => !conflict.blocking).length
   const staffNames = new Map((staff.data || []).map((employee) => [employee.id, employee.name]))
   const flaggedAssignments = new Set(conflicts.filter((conflict) => conflict.blocking && conflict.employeeId)
     .map((conflict) => assignmentKey(conflict.employeeId, conflict.brandId, conflict.processId, conflict.date)))
   const displayedConflicts = conflicts.filter((conflict) => (!scopedBrand || conflict.brandId === scopedBrand)
     && (view !== 'process' || !processId || conflict.processId === processId)
     && (view !== 'employee' || !employeeId || conflict.employeeId === employeeId))
+    .sort((first, second) => Number(second.blocking) - Number(first.blocking))
   const hasConflicts = displayedConflicts.length > 0
   const filteredCoverage = coverage.filter((slot) => (!scopedBrand || slot.brandId === scopedBrand)
     && (view !== 'process' || !processId || slot.processId === processId))
@@ -386,16 +389,20 @@ export default function RosterPage() {
                   <Status value={activeRoster.status} />
                 </Card>
                 <Card className="summary-tile">
-                  <span>Entries</span>
+                  <span>Assignments</span>
                   <strong>{entries.data?.length ?? activeRoster.totalEntries}</strong>
                 </Card>
                 <Card className="summary-tile">
-                  <span>Uncovered</span>
+                  <span>Coverage gaps</span>
                   <strong>{review.isSuccess ? coverage.filter((slot) => slot.covered < slot.required).length : activeRoster.uncoveredCount}</strong>
                 </Card>
                 <Card className="summary-tile">
-                  <span>Issues</span>
-                  <strong>{review.isSuccess ? conflicts.length : activeRoster.issueCount}</strong>
+                  <span>Other blockers</span>
+                  <strong>{review.isSuccess ? otherBlockers : '—'}</strong>
+                </Card>
+                <Card className="summary-tile">
+                  <span>Preferences</span>
+                  <strong>{review.isSuccess ? preferences : '—'}</strong>
                 </Card>
               </div>
             )}

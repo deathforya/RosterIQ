@@ -99,7 +99,7 @@ class DemoDataSeederSafetyTest {
         assertThat(podRepository.findByName("Real Pod")).isPresent();
         assertThat(brandRepository.findByName("Real Brand")).isPresent();
         assertThat(employeeRepository.findByEmployeeCode("REAL-001")).isPresent();
-        assertThat(employeeRepository.findByEmployeeCode("DEMO-E001")).isEmpty();
+        assertThat(employeeRepository.findByEmployeeCode("RIQ-001")).isEmpty();
         assertThat(employeeRepository.count()).isEqualTo(1);
         assertThat(processRepository.count()).isZero();
         assertThat(assignmentRepository.count()).isZero();

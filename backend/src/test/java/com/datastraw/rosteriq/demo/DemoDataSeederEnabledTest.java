@@ -3,6 +3,7 @@ package com.datastraw.rosteriq.demo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.LocalDate;
+import java.time.DayOfWeek;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
@@ -11,6 +12,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.Pageable;
 
 import com.datastraw.rosteriq.repository.BrandProcessRuleRepository;
+import com.datastraw.rosteriq.entity.enums.HolidayPolicy;
 import com.datastraw.rosteriq.repository.BrandRepository;
 import com.datastraw.rosteriq.repository.CoverageRequirementRepository;
 import com.datastraw.rosteriq.repository.EmployeeAssignmentRepository;
@@ -62,7 +64,7 @@ class DemoDataSeederEnabledTest {
         assertThat(brandRepository.count()).isEqualTo(25);
         assertThat(employeeRepository.count()).isEqualTo(32);
         assertThat(ruleRepository.count()).isEqualTo(50);
-        assertThat(coverageRepository.count()).isEqualTo(50);
+        assertThat(coverageRepository.count()).isEqualTo(1);
         assertThat(assignmentRepository.count()).isEqualTo(53);
         assertThat(weeklyOffRepository.count()).isEqualTo(32);
         assertThat(availabilityRepository.count()).isEqualTo(5);
@@ -77,6 +79,23 @@ class DemoDataSeederEnabledTest {
         assertThat(staff.values()).allSatisfy(ids -> assertThat(ids.size()).isBetween(1, 3));
         assertThat(assignmentRows.stream().map(a -> a.getEmployee().getId()).distinct().count()).isEqualTo(32);
         assertThat(coverageRepository.findAll()).anyMatch(requirement -> requirement.getMinimumStaff() > 1);
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void fictionalClientsHaveNamedStaffAndDistinctOperatingCalendars() {
+        var owner = employeeRepository.findByEmployeeCode("RIQ-001").orElseThrow();
+        assertThat(owner.getFirstName() + " " + owner.getLastName()).isEqualTo("Aanya Mehta");
+        assertThat(owner.getPod().getName()).isEqualTo("Customer Care");
+        var homeTextiles = brandRepository.findByName("Morrow & Loom").orElseThrow();
+        var skincare = brandRepository.findByName("Juniper Apothecary").orElseThrow();
+        assertThat(homeTextiles.getIndustry()).isEqualTo("Home textiles");
+        assertThat(ruleRepository.findByBrandId(homeTextiles.getId())).anyMatch(rule -> rule.getOperatingDays().size() == 7
+                && rule.getHolidayPolicy() == HolidayPolicy.WORK_ON_PUBLIC_HOLIDAYS);
+        assertThat(ruleRepository.findByBrandId(homeTextiles.getId())).anyMatch(rule -> rule.getOperatingDays().size() == 7
+                && rule.getHolidayPolicy() == HolidayPolicy.HOLIDAYS_OFF);
+        assertThat(ruleRepository.findByBrandId(skincare.getId())).anyMatch(rule -> !rule.getOperatingDays().contains(DayOfWeek.SUNDAY)
+                && rule.getHolidayPolicy() == HolidayPolicy.HOLIDAYS_OFF);
     }
 
     @Test
@@ -96,7 +115,7 @@ class DemoDataSeederEnabledTest {
         assertThat(employeeRepository.count()).isEqualTo(32);
         assertThat(assignmentRepository.count()).isEqualTo(53);
         assertThat(ruleRepository.count()).isEqualTo(50);
-        assertThat(coverageRepository.count()).isEqualTo(50);
+        assertThat(coverageRepository.count()).isEqualTo(1);
         assertThat(weeklyOffRepository.count()).isEqualTo(32);
         assertThat(availabilityRepository.count()).isEqualTo(5);
         assertThat(leaveRepository.count()).isEqualTo(3);

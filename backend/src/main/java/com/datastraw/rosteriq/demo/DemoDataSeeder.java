@@ -1,13 +1,15 @@
 package com.datastraw.rosteriq.demo;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -18,6 +20,11 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.datastraw.rosteriq.demo.SampleOperations.Calendar;
+import com.datastraw.rosteriq.demo.SampleOperations.Client;
+import com.datastraw.rosteriq.demo.SampleOperations.Person;
+import com.datastraw.rosteriq.demo.SampleOperations.Process;
+import com.datastraw.rosteriq.demo.SampleOperations.Team;
 import com.datastraw.rosteriq.entity.Brand;
 import com.datastraw.rosteriq.entity.BrandProcessRule;
 import com.datastraw.rosteriq.entity.CoverageRequirement;
@@ -54,7 +61,6 @@ import com.datastraw.rosteriq.repository.PublicHolidayRepository;
 public class DemoDataSeeder implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(DemoDataSeeder.class);
-    private static final String DEMO_PREFIX = "DEMO-";
     private static final String HOLIDAY_REGION = "IN";
 
     private final PodRepository podRepository;
@@ -97,11 +103,9 @@ public class DemoDataSeeder implements CommandLineRunner {
         LocalDate anchor = resolveAnchorDate();
         Map<String, Long> counts = countDomainRecords();
         long existingRecords = counts.values().stream().mapToLong(Long::longValue).sum();
-        long demoMarkers = countDemoMarkers(anchor);
-
-        if (existingRecords > 0 || demoMarkers > 0) {
-            log.info("Demo seeding skipped: anchor={}, existingDomainRecords={}, demoMarkers={}, counts={}",
-                    anchor, existingRecords, demoMarkers, counts);
+        if (existingRecords > 0) {
+            log.info("Demo seeding skipped: anchor={}, existingDomainRecords={}, counts={}",
+                    anchor, existingRecords, counts);
             return;
         }
 
@@ -132,89 +136,60 @@ public class DemoDataSeeder implements CommandLineRunner {
         return counts;
     }
 
-    private long countDemoMarkers(LocalDate anchor) {
-        long markers = 0;
-        for (int i = 1; i <= 3; i++) {
-            if (podRepository.findByName(podName(i)).isPresent()) {
-                markers++;
-            }
-        }
-        for (String code : List.of("CS", "ACC", "NDR", "RET", "SUP")) {
-            if (processRepository.findByCode(processCode(code)).isPresent()) {
-                markers++;
-            }
-        }
-        for (int i = 1; i <= 25; i++) {
-            if (brandRepository.findByName(brandName(i)).isPresent()) {
-                markers++;
-            }
-        }
-        for (int i = 1; i <= 32; i++) {
-            if (employeeRepository.findByEmployeeCode(employeeCode(i)).isPresent()) {
-                markers++;
-            }
-        }
-        if (holidayRepository.findByDateAndRegion(anchor.plusDays(9), HOLIDAY_REGION)
-                .filter(holiday -> holidayName().equals(holiday.getName()))
-                .isPresent()) {
-            markers++;
-        }
-        return markers;
-    }
-
     private SeedStats seed(LocalDate anchor) {
         SeedStats stats = new SeedStats();
 
-        List<Pod> pods = new ArrayList<>();
-        for (int i = 1; i <= 3; i++) {
+        Map<Team, Pod> pods = new EnumMap<>(Team.class);
+        for (Team team : Team.values()) {
             Pod pod = new Pod();
             pod.setId(UUID.randomUUID());
-            pod.setName(podName(i));
-            pods.add(podRepository.save(pod));
+            pod.setName(team.title);
+            pod.setDescription(team.description);
+            pods.put(team, podRepository.save(pod));
             stats.pods++;
         }
 
-        String[] codes = { "CS", "ACC", "NDR", "RET", "SUP" };
-        String[] names = { "Customer Support", "Abandoned Cart", "NDR", "Retention", "Support" };
-        List<OperationalProcess> processes = new ArrayList<>();
-        for (int i = 0; i < codes.length; i++) {
+        Map<Process, OperationalProcess> processes = new EnumMap<>(Process.class);
+        for (Process type : Process.values()) {
             OperationalProcess process = new OperationalProcess();
             process.setId(UUID.randomUUID());
-            process.setCode(processCode(codes[i]));
-            process.setName(names[i]);
+            process.setCode(type.code);
+            process.setName(type.title);
+            process.setDescription(type.description);
             process.setStatus(ProcessStatus.ACTIVE);
-            processes.add(processRepository.save(process));
+            processes.put(type, processRepository.save(process));
             stats.processes++;
         }
 
         List<Brand> brands = new ArrayList<>();
-        for (int i = 1; i <= 25; i++) {
+        for (Client client : SampleOperations.CLIENTS) {
             Brand brand = new Brand();
             brand.setId(UUID.randomUUID());
-            brand.setName(brandName(i));
+            brand.setName(client.name());
+            brand.setIndustry(client.industry());
             brand.setStatus(BrandStatus.ACTIVE);
             brands.add(brandRepository.save(brand));
             stats.brands++;
         }
 
         List<Employee> employees = new ArrayList<>();
-        for (int i = 1; i <= 32; i++) {
+        for (Person person : SampleOperations.PEOPLE) {
             Employee employee = new Employee();
             employee.setId(UUID.randomUUID());
-            employee.setEmployeeCode(employeeCode(i));
-            employee.setFirstName("Demo");
-            employee.setLastName("Emp" + i);
-            employee.setEmail("demo" + i + "@example.test");
+            employee.setEmployeeCode("RIQ-%03d".formatted(employees.size() + 1));
+            employee.setFirstName(person.firstName());
+            employee.setLastName(person.lastName());
+            employee.setEmail((person.firstName() + "." + person.lastName()).toLowerCase(Locale.ROOT) + "@example.test");
             employee.setStatus(EmployeeStatus.ACTIVE);
-            employee.setPod(pods.get((i - 1) % pods.size()));
-            employee.setJoiningDate(LocalDate.of(2023, 1, 1));
+            employee.setPod(pods.get(person.team()));
+            employee.setJoiningDate(anchor.minusMonths(7L + employees.size() % 20));
             employees.add(employeeRepository.save(employee));
             stats.employees++;
         }
 
-        for (int p = 0; p < pods.size(); p++) {
-            Pod pod = pods.get(p);
-            Employee lead = employees.get(p);
+        for (int employeeIndex = 0; employeeIndex < pods.size(); employeeIndex++) {
+            Employee lead = employees.get(employeeIndex);
+            Pod pod = lead.getPod();
             pod.setLead(lead);
             podRepository.save(pod);
             stats.podLeads++;
@@ -223,26 +198,22 @@ public class DemoDataSeeder implements CommandLineRunner {
         Map<UUID, List<BrandProcessRule>> rulesByBrand = new LinkedHashMap<>();
         for (int brandIndex = 0; brandIndex < brands.size(); brandIndex++) {
             Brand brand = brands.get(brandIndex);
+            Client client = SampleOperations.CLIENTS.get(brandIndex);
             for (int processIndex = 0; processIndex < 2; processIndex++) {
+                boolean primary = processIndex == 0;
+                Calendar calendar = primary ? client.primaryCalendar() : client.secondaryCalendar();
                 BrandProcessRule rule = new BrandProcessRule();
                 rule.setId(UUID.randomUUID());
                 rule.setBrand(brand);
-                rule.setOperationalProcess(processes.get((brandIndex + processIndex) % processes.size()));
-                Set<java.time.DayOfWeek> days = new HashSet<>();
-                if (processIndex == 0 || brandIndex % 3 == 0) {
-                    days.addAll(List.of(java.time.DayOfWeek.values()));
-                } else {
-                    days.addAll(List.of(java.time.DayOfWeek.MONDAY, java.time.DayOfWeek.TUESDAY,
-                            java.time.DayOfWeek.WEDNESDAY, java.time.DayOfWeek.THURSDAY,
-                            java.time.DayOfWeek.FRIDAY, java.time.DayOfWeek.SATURDAY));
-                }
-                rule.setOperatingDays(days);
-                rule.setHolidayPolicy(processIndex == 0
+                rule.setOperationalProcess(processes.get(primary ? client.primary() : client.secondary()));
+                rule.setOperatingDays(calendar == Calendar.SUNDAYS_AND_HOLIDAYS_OFF
+                        ? EnumSet.range(DayOfWeek.MONDAY, DayOfWeek.SATURDAY) : EnumSet.allOf(DayOfWeek.class));
+                rule.setHolidayPolicy(calendar == Calendar.ALWAYS_OPEN
                         ? HolidayPolicy.WORK_ON_PUBLIC_HOLIDAYS
                         : HolidayPolicy.HOLIDAYS_OFF);
-                if (brandIndex % 5 == 0) {
-                    rule.setShiftStart(LocalTime.of(processIndex == 0 ? 8 : 12, 0));
-                    rule.setShiftEnd(LocalTime.of(processIndex == 0 ? 12 : 16, 0));
+                if (brandIndex == 0) {
+                    rule.setShiftStart(LocalTime.of(primary ? 8 : 12, 0));
+                    rule.setShiftEnd(LocalTime.of(primary ? 12 : 16, 0));
                 }
                 rule.setActive(Boolean.TRUE);
                 rule.setDefaultMinimumStaff(1);
@@ -251,14 +222,16 @@ public class DemoDataSeeder implements CommandLineRunner {
                 rulesByBrand.computeIfAbsent(brand.getId(), key -> new ArrayList<>()).add(savedRule);
                 stats.rules++;
 
-                CoverageRequirement coverage = new CoverageRequirement();
-                coverage.setId(UUID.randomUUID());
-                coverage.setBrandProcessRule(savedRule);
-                coverage.setDayOfWeek(java.time.DayOfWeek.MONDAY);
-                coverage.setMinimumStaff(brandIndex == 20 && processIndex == 0 ? 2 : 1);
-                coverage.setEffectiveFrom(anchor);
-                coverageRepository.save(coverage);
-                stats.coverageRequirements++;
+                if (brandIndex == 20 && primary) {
+                    CoverageRequirement coverage = new CoverageRequirement();
+                    coverage.setId(UUID.randomUUID());
+                    coverage.setBrandProcessRule(savedRule);
+                    coverage.setDayOfWeek(DayOfWeek.MONDAY);
+                    coverage.setMinimumStaff(2);
+                    coverage.setEffectiveFrom(anchor);
+                    coverageRepository.save(coverage);
+                    stats.coverageRequirements++;
+                }
             }
         }
 
@@ -285,49 +258,59 @@ public class DemoDataSeeder implements CommandLineRunner {
             }
         }
 
-        java.time.DayOfWeek[] offs = { java.time.DayOfWeek.SATURDAY, java.time.DayOfWeek.SUNDAY, java.time.DayOfWeek.MONDAY };
+        DayOfWeek[] staggeredOffs = {DayOfWeek.SATURDAY, DayOfWeek.SUNDAY, DayOfWeek.MONDAY};
         for (int i = 0; i < employees.size(); i++) {
+            Client dedicatedClient = i < 20 ? SampleOperations.CLIENTS.get(i) : null;
+            boolean sundayClosure = dedicatedClient != null
+                    && dedicatedClient.primaryCalendar() == Calendar.SUNDAYS_AND_HOLIDAYS_OFF
+                    && dedicatedClient.secondaryCalendar() == Calendar.SUNDAYS_AND_HOLIDAYS_OFF;
             EmployeeWeeklyOff weeklyOff = new EmployeeWeeklyOff();
             weeklyOff.setId(UUID.randomUUID());
             weeklyOff.setEmployee(employees.get(i));
-            weeklyOff.setDayOfWeek(offs[i % offs.length]);
+            DayOfWeek offDay = sundayClosure ? DayOfWeek.SUNDAY : staggeredOffs[i % staggeredOffs.length];
+            // Ivory Spindle's two support staff both need to be available for its Monday peak.
+            weeklyOff.setDayOfWeek(i == 20 ? DayOfWeek.SATURDAY : offDay);
             weeklyOff.setEffectiveFrom(anchor);
             weeklyOff.setActive(Boolean.TRUE);
-            weeklyOff.setPreferred(i % 4 != 0);
+            weeklyOff.setPreferred(i == 1 || i == 9 || i == 15 || (i >= 20 && i % 5 == 3));
             weeklyOffRepository.save(weeklyOff);
             stats.weeklyOffs++;
         }
 
-        for (int i = 0; i < 5; i++) {
+        List<String> unavailableReasons = List.of("Home internet outage", "Regional training",
+                "Courier partner site visit", "Team induction session", "Inventory count support");
+        for (int i = 0; i < unavailableReasons.size(); i++) {
             EmployeeAvailability availability = new EmployeeAvailability();
             availability.setId(UUID.randomUUID());
             availability.setEmployee(employees.get(i));
-            availability.setDate(anchor.plusDays(7));
+            availability.setDate(anchor.plusDays(7L + i));
             availability.setStatus(AvailabilityStatus.UNAVAILABLE);
-            availability.setReason("Demo unavailable date");
+            availability.setReason(unavailableReasons.get(i));
             availabilityRepository.save(availability);
             stats.availability++;
         }
 
-        for (int i = 5; i < 8; i++) {
+        List<String> leaveReasons = List.of("Planned family travel", "Personal leave", "Compensatory day for campaign coverage");
+        for (int i = 0; i < leaveReasons.size(); i++) {
             LeaveRequest leave = new LeaveRequest();
             leave.setId(UUID.randomUUID());
-            leave.setEmployee(employees.get(i));
-            leave.setLeaveType(i == 7 ? LeaveType.COMP_OFF : LeaveType.PLANNED_LEAVE);
-            leave.setStartDate(anchor.plusDays(14));
-            leave.setEndDate(anchor.plusDays(16));
+            leave.setEmployee(employees.get(i + 5));
+            leave.setLeaveType(i == 2 ? LeaveType.COMP_OFF : LeaveType.PLANNED_LEAVE);
+            LocalDate startDate = anchor.plusDays(14L + i * 2);
+            leave.setStartDate(startDate);
+            leave.setEndDate(startDate.plusDays(i == 0 ? 2 : 0));
             leave.setStatus(LeaveStatus.APPROVED);
-            leave.setReason("Demo approved leave");
+            leave.setReason(leaveReasons.get(i));
             leaveRepository.save(leave);
             stats.leaves++;
         }
 
         PublicHoliday holiday = new PublicHoliday();
         holiday.setId(UUID.randomUUID());
-        holiday.setName(holidayName());
+        holiday.setName("Regional Civic Holiday");
         holiday.setDate(anchor.plusDays(9));
         holiday.setRegion(HOLIDAY_REGION);
-        holiday.setDescription("Demo public holiday");
+        holiday.setDescription("A fictional regional holiday used to exercise different client calendars.");
         holidayRepository.save(holiday);
         stats.holidays++;
 
@@ -347,26 +330,6 @@ public class DemoDataSeeder implements CommandLineRunner {
         assignment.setStatus(AssignmentStatus.ACTIVE);
         assignmentRepository.save(assignment);
         stats.assignments++;
-    }
-
-    private String podName(int index) {
-        return DEMO_PREFIX + " Pod " + index;
-    }
-
-    private String processCode(String code) {
-        return DEMO_PREFIX + code;
-    }
-
-    private String brandName(int index) {
-        return DEMO_PREFIX + " Brand " + index;
-    }
-
-    private String employeeCode(int index) {
-        return String.format("DEMO-E%03d", index);
-    }
-
-    private String holidayName() {
-        return DEMO_PREFIX + " Holiday";
     }
 
     private static final class SeedStats {
