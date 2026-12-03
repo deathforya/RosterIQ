@@ -3,10 +3,12 @@ package com.datastraw.rosteriq.demo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.LocalDate;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.domain.Pageable;
 
 import com.datastraw.rosteriq.repository.BrandProcessRuleRepository;
 import com.datastraw.rosteriq.repository.BrandRepository;
@@ -57,15 +59,24 @@ class DemoDataSeederEnabledTest {
     void enablingPropertyCreatesExpectedDemoRecords() {
         assertThat(podRepository.count()).isEqualTo(3);
         assertThat(processRepository.count()).isEqualTo(5);
-        assertThat(brandRepository.count()).isEqualTo(10);
+        assertThat(brandRepository.count()).isEqualTo(25);
         assertThat(employeeRepository.count()).isEqualTo(32);
-        assertThat(ruleRepository.count()).isEqualTo(22);
-        assertThat(coverageRepository.count()).isEqualTo(22);
-        assertThat(assignmentRepository.count()).isEqualTo(61);
+        assertThat(ruleRepository.count()).isEqualTo(50);
+        assertThat(coverageRepository.count()).isEqualTo(50);
+        assertThat(assignmentRepository.count()).isEqualTo(53);
         assertThat(weeklyOffRepository.count()).isEqualTo(32);
         assertThat(availabilityRepository.count()).isEqualTo(5);
         assertThat(leaveRepository.count()).isEqualTo(3);
         assertThat(holidayRepository.count()).isEqualTo(1);
+        var assignmentRows = assignmentRepository.findActiveOnDate(LocalDate.of(2026, 12, 1), Pageable.unpaged())
+                .getContent();
+        var staff = assignmentRows.stream().collect(Collectors.groupingBy(a -> a.getBrand().getId(),
+                Collectors.mapping(a -> a.getEmployee().getId(), Collectors.toSet())));
+        assertThat(staff).hasSize(25);
+        assertThat(staff.values().stream().filter(ids -> ids.size() == 1).count()).isEqualTo(20);
+        assertThat(staff.values()).allSatisfy(ids -> assertThat(ids.size()).isBetween(1, 3));
+        assertThat(assignmentRows.stream().map(a -> a.getEmployee().getId()).distinct().count()).isEqualTo(32);
+        assertThat(coverageRepository.findAll()).anyMatch(requirement -> requirement.getMinimumStaff() > 1);
     }
 
     @Test
@@ -81,11 +92,11 @@ class DemoDataSeederEnabledTest {
 
         assertThat(podRepository.count()).isEqualTo(3);
         assertThat(processRepository.count()).isEqualTo(5);
-        assertThat(brandRepository.count()).isEqualTo(10);
+        assertThat(brandRepository.count()).isEqualTo(25);
         assertThat(employeeRepository.count()).isEqualTo(32);
-        assertThat(assignmentRepository.count()).isEqualTo(61);
-        assertThat(ruleRepository.count()).isEqualTo(22);
-        assertThat(coverageRepository.count()).isEqualTo(22);
+        assertThat(assignmentRepository.count()).isEqualTo(53);
+        assertThat(ruleRepository.count()).isEqualTo(50);
+        assertThat(coverageRepository.count()).isEqualTo(50);
         assertThat(weeklyOffRepository.count()).isEqualTo(32);
         assertThat(availabilityRepository.count()).isEqualTo(5);
         assertThat(leaveRepository.count()).isEqualTo(3);

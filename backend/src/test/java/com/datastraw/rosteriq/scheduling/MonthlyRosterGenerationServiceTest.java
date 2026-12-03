@@ -5,10 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
@@ -308,8 +311,10 @@ class MonthlyRosterGenerationServiceTest {
         assertThat(result.issueCount()).isEqualTo(5);
     }
 
-    @Test
-    void multipleBrandsAndProcesses() {
+    @ParameterizedTest
+    @CsvSource({"50,,,10", "100,,,5", "50,09:00,12:00,5", "50,13:00,17:00,10"})
+    void multipleBrandsRespectDailyAllocationAndShiftOverlap(
+            int allocationPercentage, LocalTime secondStart, LocalTime secondEnd, int expectedEntries) {
         Pod pod = pod();
         Employee emp = employee("E9", pod, LocalDate.of(2024, 1, 1));
         Brand brand1 = brand("B1");
@@ -330,7 +335,7 @@ class MonthlyRosterGenerationServiceTest {
             a.setOperationalProcess(proc);
             a.setEffectiveFrom(LocalDate.of(2026, 6, 1));
             a.setEffectiveTo(LocalDate.of(2026, 6, 30));
-            a.setAllocationPercentage(100);
+            a.setAllocationPercentage(allocationPercentage);
             a.setPrimaryAssignment(Boolean.TRUE);
             a.setStatus(AssignmentStatus.ACTIVE);
             assignments.saveAndFlush(a);
@@ -343,14 +348,18 @@ class MonthlyRosterGenerationServiceTest {
             rule.setHolidayPolicy(HolidayPolicy.WORK_ON_PUBLIC_HOLIDAYS);
             rule.setActive(Boolean.TRUE);
             rule.setDefaultMinimumStaff(1);
+            if (secondStart != null) {
+                rule.setShiftStart(b == brand1 ? LocalTime.of(8, 0) : secondStart);
+                rule.setShiftEnd(b == brand1 ? LocalTime.of(13, 0) : secondEnd);
+            }
             rule.setEffectiveFrom(LocalDate.of(2026, 6, 1));
             rule.setEffectiveTo(LocalDate.of(2026, 6, 30));
             rules.saveAndFlush(rule);
         }
 
         RosterGenerationResult result = service.generate(2026, 6, null, null, "IN");
-        // 2 brands * 5 Mondays = 10 entries
-        assertThat(result.totalEntries()).isEqualTo(10);
+        assertThat(result.totalEntries()).isEqualTo(expectedEntries);
+        assertThat(result.uncoveredCount()).isEqualTo(10 - expectedEntries);
     }
 
     @Test

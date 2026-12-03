@@ -58,6 +58,9 @@ public class EmployeeWeeklyOff extends AbstractAuditableEntity {
     @Column(name = "active", nullable = false)
     private Boolean active;
 
+    @Column(name = "preferred", nullable = false)
+    private boolean preferred;
+
     @AssertTrue(message = "Effective end date must be on or after effective start date")
     public boolean isEffectivePeriodValid() {
         return effectiveTo == null || effectiveFrom == null || !effectiveTo.isBefore(effectiveFrom);

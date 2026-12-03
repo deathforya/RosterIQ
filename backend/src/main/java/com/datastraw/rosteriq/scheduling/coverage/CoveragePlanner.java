@@ -2,14 +2,18 @@ package com.datastraw.rosteriq.scheduling.coverage;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import java.util.UUID;
 
 import com.datastraw.rosteriq.entity.BrandProcessRule;
 import com.datastraw.rosteriq.entity.CoverageRequirement;
+import com.datastraw.rosteriq.entity.EmployeeAssignment;
 import com.datastraw.rosteriq.entity.PublicHoliday;
 import com.datastraw.rosteriq.entity.enums.HolidayPolicy;
+import com.datastraw.rosteriq.entity.enums.AssignmentStatus;
 
 /**
  * Single source of truth for translating brand-process rules, operating calendars,
@@ -31,6 +35,24 @@ public final class CoveragePlanner {
         public com.datastraw.rosteriq.entity.OperationalProcess process() {
             return rule.getOperationalProcess();
         }
+    }
+
+    private record BrandProcess(UUID brandId, UUID processId) {}
+
+    public static List<CoverageSlot> forPod(List<CoverageSlot> slots, List<EmployeeAssignment> assignments,
+            LocalDate firstDay, LocalDate lastDay) {
+        Set<BrandProcess> podProcesses = new HashSet<>();
+        for (EmployeeAssignment assignment : assignments) {
+            if (assignment.getStatus() == AssignmentStatus.ACTIVE
+                    && !assignment.getEffectiveFrom().isAfter(lastDay)
+                    && (assignment.getEffectiveTo() == null || !assignment.getEffectiveTo().isBefore(firstDay))) {
+                podProcesses.add(new BrandProcess(
+                        assignment.getBrand().getId(), assignment.getOperationalProcess().getId()));
+            }
+        }
+        return slots.stream()
+                .filter(slot -> podProcesses.contains(new BrandProcess(slot.brand().getId(), slot.process().getId())))
+                .toList();
     }
 
     public static List<CoverageSlot> build(List<BrandProcessRule> rules,

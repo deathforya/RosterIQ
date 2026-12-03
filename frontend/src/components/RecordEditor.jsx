@@ -16,10 +16,16 @@ export function RecordEditor({ title, fields, record = {}, save, onClose, onSave
 
   function submit(event) {
     event.preventDefault()
-    const values = Object.fromEntries(new FormData(event.currentTarget))
-    for (const key of Object.keys(values)) {
-      values[key] = String(values[key]).trim() || null
-    }
+    const form = new FormData(event.currentTarget)
+    const values = Object.fromEntries(fields.map(([key, , type]) => {
+      if (type?.choices) return [key, form.getAll(key)]
+      const value = form.get(key)?.trim() || null
+      if (value !== null && type === 'number') return [key, Number(value)]
+      if (value !== null && Array.isArray(type) && type.includes('true') && type.includes('false')) {
+        return [key, value === 'true']
+      }
+      return [key, value]
+    }))
     mutation.mutate(values)
   }
 
@@ -29,24 +35,28 @@ export function RecordEditor({ title, fields, record = {}, save, onClose, onSave
         <div className="form-grid">
           {fields.map(([key, titleText, type = 'text', optional]) => {
             const lookup = lookups[references.indexOf(type)]
+            const defaultValue = record[key] ?? (key === 'status' && Array.isArray(type) && type.includes('ACTIVE') ? 'ACTIVE' : '')
             const attributes = {
-              key,
               name: key,
               required: !optional,
-              defaultValue: record[key] ?? (key === 'status' ? 'ACTIVE' : ''),
+              defaultValue: typeof defaultValue === 'boolean' ? String(defaultValue) : defaultValue,
               disabled: mutation.isPending,
             }
 
             let control
             if (lookup) {
-              control = (
-                <select {...attributes}>
+              control = lookup.isSuccess ? (
+                <select key="ready" {...attributes}>
                   <option value="">
-                    {lookup.isPending ? 'Loading…' : optional ? 'None' : `Select ${titleText.toLowerCase()}`}
+                    {optional ? 'None' : `Select ${titleText.toLowerCase()}`}
                   </option>
                   {lookup.data?.map((option) => (
                     <option key={option.id} value={option.id}>{nameOf(option)}</option>
                   ))}
+                </select>
+              ) : (
+                <select key="loading" disabled>
+                  <option>{lookup.isPending ? 'Loading…' : 'Options unavailable'}</option>
                 </select>
               )
             } else if (Array.isArray(type)) {
@@ -54,6 +64,12 @@ export function RecordEditor({ title, fields, record = {}, save, onClose, onSave
                 <select {...attributes}>
                   <option value="" disabled>Select {titleText.toLowerCase()}</option>
                   {type.map((option) => <option key={option} value={option}>{label(option)}</option>)}
+                </select>
+              )
+            } else if (type?.choices) {
+              control = (
+                <select {...attributes} multiple size={type.choices.length} defaultValue={record[key] ?? []}>
+                  {type.choices.map((option) => <option key={option} value={option}>{label(option)}</option>)}
                 </select>
               )
             } else if (type === 'textarea') {

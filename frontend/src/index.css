@@ -437,7 +437,8 @@ main {
   font-weight: 500;
 }
 
-.tabs button[aria-selected='true'] {
+.tabs button[aria-selected='true'],
+.tabs button[aria-pressed='true'] {
   color: var(--accent);
   border-bottom-color: var(--accent);
   font-weight: 600;
@@ -1276,6 +1277,38 @@ tbody tr:hover td {
 
 .roster-cell-empty {
   color: var(--line-strong);
+}
+
+.roster-table td:has(.roster-cell, .roster-day-note) {
+  min-width: 7.5rem;
+  vertical-align: top;
+}
+
+.roster-table .roster-cell {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 0.2rem;
+  padding: 0.2rem 0.3rem;
+  white-space: normal;
+  text-align: left;
+}
+
+.roster-table .roster-cell.blocked {
+  color: var(--danger);
+}
+
+.roster-cell.blocked svg {
+  display: inline;
+  margin-right: 0.3rem;
+  vertical-align: middle;
+}
+
+.roster-day-note {
+  display: block;
+  padding: 0.2rem 0.3rem;
+  font-size: 0.75rem;
+  color: var(--muted);
 }
 
 .roster-aside {

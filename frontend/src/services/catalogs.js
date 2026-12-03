@@ -1,5 +1,12 @@
-import {brandService,employeeService,podService,processService,holidayService,leaveService,assignmentService} from './domainServices'
-export const services={employees:employeeService,brands:brandService,pods:podService,processes:processService,holidays:holidayService,leaves:leaveService,assignments:assignmentService}
+import {
+  assignmentService, availabilityService, brandRuleService, brandService, coverageRequirementService,
+  employeeService, holidayService, leaveService, podService, processService, weeklyOffService,
+} from './domainServices'
+export const services = {
+  employees: employeeService, brands: brandService, pods: podService, processes: processService,
+  holidays: holidayService, leaves: leaveService, assignments: assignmentService, brandRules: brandRuleService,
+  coverageRequirements: coverageRequirementService, weeklyOffs: weeklyOffService, availability: availabilityService,
+}
 export async function allPages(fetchPage, params = {}) {
   let page = 0
   let totalPages = 1
@@ -15,9 +22,51 @@ export async function allPages(fetchPage, params = {}) {
 
   return rows
 }
-export const nameOf=r=>r.name||[r.firstName,r.lastName].filter(Boolean).join(' ')||r.employeeName||r.id
+export const nameOf = (row) => row.name
+  || [row.brandName, row.operationalProcessName].filter(Boolean).join(' / ')
+  || [row.firstName, row.lastName].filter(Boolean).join(' ') || row.employeeName || row.id
 export const statusField=['status','Status',['ACTIVE','INACTIVE']]
+const weekdays = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY']
+const effectiveDates = [
+  ['effectiveFrom', 'Effective from', 'date'],
+  ['effectiveTo', 'Effective to', 'date', true],
+]
+const activeField = ['active', 'Active', ['true', 'false']]
 export const schemas={
+ brandRules: {
+   title: 'Operating rules', singular: 'operating rule', noSearch: true, sort: 'effectiveFrom,desc',
+   fields: [
+     ['brandId', 'Brand', 'brands'], ['operationalProcessId', 'Process', 'processes'],
+     ['operatingDays', 'Operating days', { choices: weekdays }],
+     ['holidayPolicy', 'Public holidays', ['WORK_ON_PUBLIC_HOLIDAYS', 'HOLIDAYS_OFF']],
+     ['shiftStart', 'Shift start', 'time', true], ['shiftEnd', 'Shift end', 'time', true],
+     ['defaultMinimumStaff', 'Minimum staff', 'number'], ...effectiveDates, activeField,
+   ],
+   columns: [['operatingDays', 'Operating days'], ['holidayPolicy', 'Public holidays'],
+     ['defaultMinimumStaff', 'Minimum staff'], ['effectiveFrom', 'Effective from'], ['active', 'Active']],
+ },
+ coverageRequirements: {
+   title: 'Staffing overrides', singular: 'staffing override', noSearch: true, sort: 'effectiveFrom,desc',
+   rowName: (row) => row.dayOfWeek,
+   fields: [['brandProcessRuleId', 'Operating rule', 'brandRules'], ['dayOfWeek', 'Day', weekdays],
+     ['minimumStaff', 'Minimum staff', 'number'], ...effectiveDates],
+   columns: [['minimumStaff', 'Minimum staff'], ['effectiveFrom', 'Effective from'], ['effectiveTo', 'Effective to']],
+ },
+ weeklyOffs: {
+   title: 'Weekly offs', singular: 'weekly off', noSearch: true, sort: 'effectiveFrom,desc',
+   rowName: (row) => row.dayOfWeek,
+   fields: [['employeeId', 'Employee', 'employees'], ['dayOfWeek', 'Day', weekdays], ...effectiveDates, activeField,
+     ['preferred', 'Preference only', ['false', 'true']]],
+   columns: [['preferred', 'Preference only'], ['effectiveFrom', 'Effective from'], ['effectiveTo', 'Effective to'],
+     ['active', 'Active']],
+ },
+ availability: {
+   title: 'Availability', singular: 'availability override', noSearch: true, sort: 'date,desc',
+   rowName: (row) => row.date,
+   fields: [['employeeId', 'Employee', 'employees'], ['date', 'Date', 'date'],
+     ['status', 'Availability', ['AVAILABLE', 'UNAVAILABLE']], ['reason', 'Reason', 'textarea', true]],
+   columns: [['status', 'Availability'], ['reason', 'Reason']],
+ },
  employees:{singular:'employee',description:'Manage employee profiles, pod membership and employment status.',fields:[['employeeCode','Employee code'],['firstName','First name'],['lastName','Last name'],['email','Work email','email'],['phone','Phone','tel',true],['podId','Pod','pods'],['joiningDate','Joining date','date'],['relievingDate','Relieving date','date',true],statusField],columns:[['employeeCode','Code'],['email','Work email'],['podName','Pod'],['status','Status']]},
  brands:{singular:'brand',description:'Manage the client brands covered by your workforce.',fields:[['name','Brand name'],['industry','Industry','text',true],['description','Description','textarea',true],statusField],columns:[['industry','Industry'],['description','Description'],['status','Status']]},
  processes:{singular:'process',description:'Manage the operational processes used in assignments and rosters.',fields:[['name','Process name'],['code','Process code'],['description','Description','textarea',true],statusField],columns:[['code','Code'],['description','Description'],['status','Status']]},

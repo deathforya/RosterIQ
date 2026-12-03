@@ -2,6 +2,7 @@ package com.datastraw.rosteriq.dto;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -42,6 +43,7 @@ public final class RosterDto {
             String brandName,
             UUID podId,
             String podName,
+            String region,
             RosterStatus status,
             LocalDateTime generatedAt,
             int totalEntries,
@@ -94,4 +96,13 @@ public final class RosterDto {
             List<ConflictResponse> conflicts,
             String message) {
     }
+
+    public record CoverageResponse(UUID brandId, String brandName, UUID processId, String processName,
+            LocalDate date, int required, int covered, LocalTime shiftStart, LocalTime shiftEnd) {}
+
+    public record ReviewResponse(List<ConflictResponse> conflicts, List<CoverageResponse> coverage) {}
+
+    public record EmployeeOption(UUID id, String name, UUID podId) {}
+
+    public record ReplacementCandidate(UUID id, String name, boolean preferredOff) {}
 }

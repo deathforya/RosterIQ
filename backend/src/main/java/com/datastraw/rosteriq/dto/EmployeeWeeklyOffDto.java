@@ -15,7 +15,8 @@ public final class EmployeeWeeklyOffDto {
             @NotNull DayOfWeek dayOfWeek,
             @NotNull LocalDate effectiveFrom,
             LocalDate effectiveTo,
-            @NotNull Boolean active) {}
+            @NotNull Boolean active,
+            Boolean preferred) {}
 
 
     public record Response(
@@ -26,6 +27,7 @@ public final class EmployeeWeeklyOffDto {
             LocalDate effectiveFrom,
             LocalDate effectiveTo,
             Boolean active,
+            boolean preferred,
             LocalDateTime createdAt,
             LocalDateTime updatedAt) {
 
@@ -38,6 +40,7 @@ public final class EmployeeWeeklyOffDto {
                     row.getEffectiveFrom(),
                     row.getEffectiveTo(),
                     row.getActive(),
+                    row.isPreferred(),
                     row.getCreatedAt(),
                     row.getUpdatedAt());
         }

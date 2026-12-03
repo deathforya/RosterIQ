@@ -131,9 +131,14 @@ public class SchedulingFeasibilityEngine implements SchedulingFeasibilityValidat
             if (!coversDate(weeklyOff.getEffectiveFrom(), weeklyOff.getEffectiveTo(), date)) {
                 continue;
             }
-            violations.add(new SchedulingViolation(SchedulingViolationCodes.WEEKLY_OFF_CONFLICT,
-                    ConstraintType.HARD, "Date falls on an applicable weekly off."));
-            break;
+            if (weeklyOff.isPreferred()) {
+                violations.add(new SchedulingViolation(SchedulingViolationCodes.PREFERRED_WEEKLY_OFF,
+                        ConstraintType.SOFT, "Scheduled on a preferred weekly off to maintain coverage."));
+            } else {
+                violations.add(new SchedulingViolation(SchedulingViolationCodes.WEEKLY_OFF_CONFLICT,
+                        ConstraintType.HARD, "Date falls on an applicable weekly off."));
+                break;
+            }
         }
 
         List<com.datastraw.rosteriq.entity.EmployeeAvailability> availabilities =
@@ -221,7 +226,10 @@ public class SchedulingFeasibilityEngine implements SchedulingFeasibilityValidat
         }
 
         return new SchedulingFeasibilityResult(
-                eligible, employeeId, date, brandId, processId, List.copyOf(violations), explanation);
+                eligible, employeeId, date, brandId, processId,
+                applicable.size() == 1 ? Objects.requireNonNullElse(applicable.getFirst().getAllocationPercentage(), 100) : 0,
+                rule == null ? null : rule.getShiftStart(), rule == null ? null : rule.getShiftEnd(),
+                List.copyOf(violations), explanation);
     }
 
     private boolean coversDate(LocalDate from, LocalDate to, LocalDate date) {

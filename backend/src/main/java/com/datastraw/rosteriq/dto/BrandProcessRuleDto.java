@@ -3,6 +3,7 @@ package com.datastraw.rosteriq.dto;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.Set;
 import java.util.UUID;
 import jakarta.validation.constraints.Min;
@@ -20,6 +21,8 @@ public final class BrandProcessRuleDto {
             @NotNull HolidayPolicy holidayPolicy,
             @NotNull Boolean active,
             @NotNull @Min(1) Integer defaultMinimumStaff,
+            LocalTime shiftStart,
+            LocalTime shiftEnd,
             @NotNull LocalDate effectiveFrom,
             LocalDate effectiveTo) {}
 
@@ -34,6 +37,8 @@ public final class BrandProcessRuleDto {
             HolidayPolicy holidayPolicy,
             Boolean active,
             Integer defaultMinimumStaff,
+            LocalTime shiftStart,
+            LocalTime shiftEnd,
             LocalDate effectiveFrom,
             LocalDate effectiveTo,
             LocalDateTime createdAt,
@@ -50,6 +55,8 @@ public final class BrandProcessRuleDto {
                     row.getHolidayPolicy(),
                     row.getActive(),
                     row.getDefaultMinimumStaff(),
+                    row.getShiftStart(),
+                    row.getShiftEnd(),
                     row.getEffectiveFrom(),
                     row.getEffectiveTo(),
                     row.getCreatedAt(),

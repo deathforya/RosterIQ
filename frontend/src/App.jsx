@@ -11,6 +11,7 @@ import ProcessesPage from './pages/ProcessesPage.jsx'
 import PodsPage from './pages/PodsPage.jsx'
 import LeavesHolidaysPage from './pages/LeavesHolidaysPage.jsx'
 import SettingsPage from './pages/SettingsPage.jsx'
+import SchedulingRulesPage from './pages/SchedulingRulesPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 
 function App() {
@@ -28,6 +29,7 @@ function App() {
           <Route path="/processes" element={<ProcessesPage />} />
           <Route path="/pods" element={<PodsPage />} />
           <Route path="/leaves-holidays" element={<LeavesHolidaysPage />} />
+          <Route path="/scheduling-rules" element={<SchedulingRulesPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>

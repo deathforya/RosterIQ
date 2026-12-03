@@ -29,11 +29,14 @@ function Leaves() {
 
   const done = () => {
     queryClient.invalidateQueries({ queryKey: ['leaves'] })
+    queryClient.invalidateQueries({ queryKey: ['rosterReview'] })
+    queryClient.invalidateQueries({ queryKey: ['employeeDetail'] })
     setModal(null)
   }
 
   const actionsFor = (row) => [
-    ...(row.status === 'PENDING' && user?.employeeId && user.employeeId !== row.employeeId ? ['approve', 'reject'] : []),
+    ...(row.status === 'PENDING' && user?.employeeId !== row.employeeId && (!lead || user?.employeeId)
+      ? ['approve', 'reject'] : []),
     ...(['PENDING', 'APPROVED'].includes(row.status) ? ['cancel'] : []),
   ]
 

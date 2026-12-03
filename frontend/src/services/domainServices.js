@@ -56,13 +56,29 @@ export const assignmentService = {
   create: (body) => apiClient.post(`${base}/assignments`, body).then((r) => r.data),
   update: (id, body) => apiClient.put(`${base}/assignments/${id}`, body).then((r) => r.data),
   end: (id, body) => apiClient.patch(`${base}/assignments/${id}/end`, body).then((r) => r.data),
-  byEmployee: (id) => apiClient.get(`${base}/assignments/employee/${id}`).then((r) => r.data),
+  byEmployee: (id, params) => apiClient.get(`${base}/assignments/employee/${id}`, { params }).then((r) => r.data),
 }
 export const weeklyOffService = {
-  byEmployee: (id) => apiClient.get(`${base}/weekly-offs/employee/${id}`).then((r) => r.data),
+  list: ({ employeeId, ...params }) => apiClient.get(`${base}/weekly-offs/employee/${employeeId}`, { params }).then((r) => r.data),
+  create: (body) => apiClient.post(`${base}/weekly-offs`, body).then((r) => r.data),
+  update: (id, body) => apiClient.put(`${base}/weekly-offs/${id}`, body).then((r) => r.data),
+  remove: (id) => apiClient.delete(`${base}/weekly-offs/${id}`),
 }
 export const availabilityService = {
-  byEmployee: (id) => apiClient.get(`${base}/availability/employee/${id}`).then((r) => r.data),
+  list: ({ employeeId, ...params }) => apiClient.get(`${base}/availability/employee/${employeeId}`, { params }).then((r) => r.data),
+  create: (body) => apiClient.post(`${base}/availability`, body).then((r) => r.data),
+  update: (id, body) => apiClient.put(`${base}/availability/${id}`, body).then((r) => r.data),
+}
+export const brandRuleService = {
+  list: (params) => apiClient.get(`${base}/brand-process-rules`, { params }).then((r) => r.data),
+  create: (body) => apiClient.post(`${base}/brand-process-rules`, body).then((r) => r.data),
+  update: (id, body) => apiClient.put(`${base}/brand-process-rules/${id}`, body).then((r) => r.data),
+}
+export const coverageRequirementService = {
+  list: (params) => apiClient.get(`${base}/coverage-requirements`, { params }).then((r) => r.data),
+  create: (body) => apiClient.post(`${base}/coverage-requirements`, body).then((r) => r.data),
+  update: (id, body) => apiClient.put(`${base}/coverage-requirements/${id}`, body).then((r) => r.data),
+  remove: (id) => apiClient.delete(`${base}/coverage-requirements/${id}`),
 }
 export const rosterService = {
   generate: (body) => apiClient.post(`${base}/rosters/generate`, body).then((r) => r.data),
@@ -70,7 +86,11 @@ export const rosterService = {
   get: (id) => apiClient.get(`${base}/rosters/${id}`).then((r) => r.data),
   entries: (id, params) => apiClient.get(`${base}/rosters/${id}/entries`, { params }).then((r) => r.data),
   conflicts: (id) => apiClient.get(`${base}/rosters/${id}/conflicts`).then((r) => r.data),
+  review: (id) => apiClient.get(`${base}/rosters/${id}/review`).then((r) => r.data),
+  staff: (id) => apiClient.get(`${base}/rosters/${id}/staff`).then((r) => r.data),
+  replacements: (id, params) => apiClient.get(`${base}/rosters/${id}/replacements`, { params }).then((r) => r.data),
   validate: (id) => apiClient.post(`${base}/rosters/${id}/validate`).then((r) => r.data),
+  publish: (id) => apiClient.post(`${base}/rosters/${id}/publish`).then((r) => r.data),
   createEntry: (id, body) => apiClient.post(`${base}/rosters/${id}/entries`, body).then((r) => r.data),
   updateEntry: (id, entryId, body) => apiClient.put(`${base}/rosters/${id}/entries/${entryId}`, body).then((r) => r.data),
   deleteEntry: (id, entryId) => apiClient.delete(`${base}/rosters/${id}/entries/${entryId}`).then((r) => r.data),

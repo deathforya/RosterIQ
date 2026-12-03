@@ -1,19 +1,21 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, Filter, Plus } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Plus } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth.js'
 import {
   assignmentService,
   availabilityService,
   brandService,
   employeeService,
+  holidayService,
   leaveService,
   podService,
   processService,
   rosterService,
   weeklyOffService,
 } from '../services/domainServices.js'
+import { allPages } from '../services/catalogs.js'
 import { CURRENT_MONTH, CURRENT_YEAR, label, period } from '../utils/format.js'
 import {
   Badge,
@@ -31,8 +33,10 @@ import {
   Status,
 } from '../components/Workspace.jsx'
 import { RecordEditor } from '../components/RecordEditor.jsx'
+import { CoverageByDay, ReplaceStaff } from '../components/RosterCoverage.jsx'
 
 const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const weekdays = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY']
 const views = ['company', 'pod', 'brand', 'process', 'employee']
 const entryFields = [
   ['employeeId', 'Employee', 'employees'],
@@ -41,22 +45,46 @@ const entryFields = [
   ['scheduledDate', 'Scheduled date', 'date'],
 ]
 
+const assignmentKey = (employee, brand, process, date) => [employee, brand, process, date].join(':')
+
+function absenceLabels(employee, day, holidays) {
+  const labels = holidays.filter((holiday) => holiday.date === day.key).map((holiday) => holiday.name)
+  const isEffective = (record) => record.effectiveFrom <= day.key && (!record.effectiveTo || record.effectiveTo >= day.key)
+  for (const off of employee?.offs || []) {
+    if (off.active && off.dayOfWeek === day.weekday && isEffective(off)) {
+      labels.push(off.preferred ? 'Preferred off' : 'Weekly off')
+    }
+  }
+  for (const leave of employee?.leaves || []) {
+    if (leave.status === 'APPROVED' && leave.startDate <= day.key && leave.endDate >= day.key) {
+      labels.push(label(leave.leaveType))
+    }
+  }
+  if (employee?.availability.some((item) => item.date === day.key && item.status === 'UNAVAILABLE')) {
+    labels.push('Unavailable')
+  }
+  return labels
+}
+
 export default function RosterPage() {
   const [params, setParams] = useSearchParams()
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const canManage = user?.role === 'ADMIN' || user?.role === 'OPERATIONS_MANAGER'
 
-  const [view, setView] = useState('company')
+  const [view, setView] = useState(() => user?.role === 'POD_LEAD' ? 'pod' : 'company')
   const [year, setYear] = useState(() => Number(params.get('year')) || CURRENT_YEAR)
   const [month, setMonth] = useState(() => Number(params.get('month')) || CURRENT_MONTH)
   const [brandId, setBrandId] = useState('')
   const [podId, setPodId] = useState('')
   const [processId, setProcessId] = useState('')
   const [employeeId, setEmployeeId] = useState('')
+  const [region, setRegion] = useState('IN')
   const [selectedRosterId, setSelectedRosterId] = useState(params.get('id') || null)
   const [entryDialog, setEntryDialog] = useState(null)
   const [removing, setRemoving] = useState(false)
+  const [publishing, setPublishing] = useState(false)
+  const [replacement, setReplacement] = useState(null)
 
   useEffect(() => {
     setParams((current) => {
@@ -69,46 +97,56 @@ export default function RosterPage() {
     }, { replace: true })
   }, [month, year, selectedRosterId, setParams])
 
-  const brands = useQuery({ queryKey: ['brands'], queryFn: () => brandService.list({ size: 100 }) })
-  const pods = useQuery({ queryKey: ['pods'], queryFn: () => podService.list({ size: 100 }), enabled: canManage })
-  const processes = useQuery({ queryKey: ['processes'], queryFn: () => processService.list({ size: 100 }) })
-  const employees = useQuery({ queryKey: ['employees'], queryFn: () => employeeService.list({ size: 200 }), enabled: canManage })
-
-  const listParams = {
-    month,
-    year,
-    brandId: view === 'brand' ? brandId || undefined : undefined,
-    podId: view === 'pod' ? podId || undefined : undefined,
-    size: 50,
-  }
-  const rosters = useQuery({ queryKey: ['rosters', listParams], queryFn: () => rosterService.list(listParams) })
-  const activeRoster = rosters.data?.content?.find((roster) => roster.id === selectedRosterId) || rosters.data?.content?.[0]
+  const brands = useQuery({ queryKey: ['brands', 'roster-options'], queryFn: () => allPages(brandService.list) })
+  const pods = useQuery({ queryKey: ['pods', 'roster-options'], queryFn: () => allPages(podService.list), enabled: canManage })
+  const processes = useQuery({ queryKey: ['processes', 'roster-options'], queryFn: () => allPages(processService.list) })
+  const listParams = { month, year }
+  const rosters = useQuery({ queryKey: ['rosters', listParams], queryFn: () => allPages(rosterService.list, listParams) })
+  const company = (rosters.data || []).find((roster) => !roster.brandId && !roster.podId)
+  const scopedBrand = view === 'brand' ? brandId : ''
+  const scopedPod = view === 'pod' ? podId : ''
+  const availableRosters = (rosters.data || []).filter((roster) => {
+    if (view === 'company' && canManage) return roster.id === company?.id
+    if (scopedBrand) return roster.id === company?.id || roster.brandId === scopedBrand
+    if (scopedPod) return roster.id === company?.id || roster.podId === scopedPod
+    return true
+  })
+  const activeRoster = availableRosters.find((roster) => roster.id === selectedRosterId)
+    || availableRosters.find((roster) => (scopedBrand && roster.brandId === scopedBrand) || (scopedPod && roster.podId === scopedPod))
+    || availableRosters.find((roster) => roster.id === company?.id) || availableRosters[0]
   const rosterId = activeRoster?.id
+  const canEdit = canManage && rosterId && activeRoster.status !== 'PUBLISHED'
+  const staff = useQuery({
+    queryKey: ['rosterStaff', rosterId],
+    queryFn: () => rosterService.staff(rosterId),
+    enabled: Boolean(rosterId),
+  })
 
   const entries = useQuery({
     queryKey: ['rosterEntries', rosterId],
-    queryFn: () => rosterService.entries(rosterId, { size: 500 }),
+    queryFn: () => allPages((params) => rosterService.entries(rosterId, params)),
     enabled: Boolean(rosterId),
   })
-  const conflicts = useQuery({
-    queryKey: ['rosterConflicts', rosterId],
-    queryFn: () => rosterService.conflicts(rosterId),
+  const review = useQuery({
+    queryKey: ['rosterReview', rosterId],
+    queryFn: () => rosterService.review(rosterId),
     enabled: Boolean(rosterId),
   })
 
   const invalidateRoster = (id = rosterId) => {
     queryClient.invalidateQueries({ queryKey: ['rosters'] })
     queryClient.invalidateQueries({ queryKey: ['rosterEntries', id] })
-    queryClient.invalidateQueries({ queryKey: ['rosterConflicts', id] })
+    queryClient.invalidateQueries({ queryKey: ['rosterReview', id] })
+    queryClient.invalidateQueries({ queryKey: ['rosterStaff', id] })
   }
 
   const generate = useMutation({
     mutationFn: () => rosterService.generate({
       month,
       year,
-      brandId: view === 'brand' ? brandId || null : null,
-      podId: view === 'pod' ? podId || null : null,
-      region: 'IN',
+      brandId: scopedBrand || null,
+      podId: scopedPod || null,
+      region: region.trim() || null,
     }),
     onSuccess: (data) => {
       setSelectedRosterId(data.rosterId)
@@ -129,33 +167,41 @@ export default function RosterPage() {
       return {
         day,
         key: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+        weekday: weekdays[date.getDay()],
         weekend: date.getDay() === 0 || date.getDay() === 6,
       }
     })
   }, [year, month])
 
   const filteredEntries = useMemo(() => {
-    let list = entries.data?.content || []
+    let list = (entries.data || []).filter((entry) => entry.status === 'SCHEDULED')
     if (view === 'process' && processId) list = list.filter((entry) => entry.processId === processId)
     if (view === 'employee' && employeeId) list = list.filter((entry) => entry.employeeId === employeeId)
     if (view === 'brand' && brandId) list = list.filter((entry) => entry.brandId === brandId)
-    if (view === 'pod' && podId && employees.data) {
-      const podOf = new Map((employees.data.content || []).map((employee) => [employee.id, employee.podId]))
+    if (view === 'pod' && podId) {
+      const podOf = new Map((staff.data || []).map((employee) => [employee.id, employee.podId]))
       list = list.filter((entry) => podOf.get(entry.employeeId) === podId)
     }
     return list
-  }, [entries.data, view, processId, employeeId, brandId, podId, employees.data])
+  }, [entries.data, view, processId, employeeId, brandId, podId, staff.data])
 
   const employeeRows = useMemo(() => {
     const rows = new Map()
+    for (const employee of staff.data || []) {
+      if (view === 'company' || (view === 'pod' && (!podId || employee.podId === podId))
+        || (view === 'employee' && employee.id === employeeId)) {
+        rows.set(employee.id, { id: employee.id, name: employee.name, cells: {} })
+      }
+    }
     for (const entry of filteredEntries) {
       if (!rows.has(entry.employeeId)) {
         rows.set(entry.employeeId, { id: entry.employeeId, name: entry.employeeName, cells: {} })
       }
-      rows.get(entry.employeeId).cells[entry.scheduledDate] = entry
+      const cells = rows.get(entry.employeeId).cells
+      cells[entry.scheduledDate] = [...(cells[entry.scheduledDate] || []), entry]
     }
     return [...rows.values()]
-  }, [filteredEntries])
+  }, [filteredEntries, staff.data, view, podId, employeeId])
 
   const employeeDetail = useQuery({
     queryKey: ['employeeDetail', employeeId],
@@ -163,16 +209,42 @@ export default function RosterPage() {
     queryFn: async () => {
       const [employee, assignments, offs, leaves, availability] = await Promise.all([
         employeeService.get(employeeId),
-        assignmentService.byEmployee(employeeId).catch(() => ({ content: [] })),
-        weeklyOffService.byEmployee(employeeId).catch(() => ({ content: [] })),
-        leaveService.byEmployee(employeeId).catch(() => ({ content: [] })),
-        availabilityService.byEmployee(employeeId).catch(() => ({ content: [] })),
+        allPages((params) => assignmentService.byEmployee(employeeId, params)),
+        allPages(weeklyOffService.list, { employeeId }),
+        allPages((params) => leaveService.byEmployee(employeeId, params)),
+        allPages(availabilityService.list, { employeeId }),
       ])
       return { employee, assignments, offs, leaves, availability }
     },
   })
 
-  const hasConflicts = Boolean(conflicts.data?.length)
+  const holidays = useQuery({
+    queryKey: ['holidays', 'roster-period', year, month],
+    queryFn: () => allPages(holidayService.list, { fromDate: calendarDays[0].key, toDate: calendarDays.at(-1).key }),
+    enabled: Boolean(rosterId) && view === 'employee',
+  })
+  const monthHolidays = (holidays.data || []).filter((holiday) => !holiday.region
+    || holiday.region.trim().toUpperCase() === activeRoster?.region?.trim().toUpperCase())
+  const conflicts = review.data?.conflicts || []
+  const coverage = review.data?.coverage || []
+  const staffNames = new Map((staff.data || []).map((employee) => [employee.id, employee.name]))
+  const flaggedAssignments = new Set(conflicts.filter((conflict) => conflict.blocking && conflict.employeeId)
+    .map((conflict) => assignmentKey(conflict.employeeId, conflict.brandId, conflict.processId, conflict.date)))
+  const displayedConflicts = conflicts.filter((conflict) => (!scopedBrand || conflict.brandId === scopedBrand)
+    && (view !== 'process' || !processId || conflict.processId === processId)
+    && (view !== 'employee' || !employeeId || conflict.employeeId === employeeId))
+  const hasConflicts = displayedConflicts.length > 0
+  const filteredCoverage = coverage.filter((slot) => (!scopedBrand || slot.brandId === scopedBrand)
+    && (view !== 'process' || !processId || slot.processId === processId))
+
+  function findCover(slot) {
+    const invalid = conflicts.filter((conflict) => conflict.blocking && conflict.date === slot.date
+      && conflict.brandId === slot.brandId && conflict.processId === slot.processId)
+    const entry = entries.data?.find((item) => item.status === 'SCHEDULED'
+      && item.scheduledDate === slot.date && item.brandId === slot.brandId && item.processId === slot.processId
+      && invalid.some((conflict) => conflict.employeeId === item.employeeId))
+    setReplacement({ slot, entry })
+  }
 
   return (
     <>
@@ -201,8 +273,9 @@ export default function RosterPage() {
 
         <div className="roster-controls">
           <Field title="View">
-            <Select value={view} onChange={(event) => setView(event.target.value)} aria-label="Roster view">
-              {views.map((name) => <option key={name} value={name}>{label(name)}</option>)}
+            <Select value={view} onChange={(event) => { setView(event.target.value); setSelectedRosterId(null) }} aria-label="Roster view">
+              {views.filter((name) => canManage || name !== 'company')
+                .map((name) => <option key={name} value={name}>{label(name)}</option>)}
             </Select>
           </Field>
 
@@ -224,19 +297,25 @@ export default function RosterPage() {
             />
           </Field>
 
+          {canManage && (
+            <Field title="Holiday region">
+              <input value={region} onChange={(event) => setRegion(event.target.value)} maxLength={80} aria-label="Holiday region" />
+            </Field>
+          )}
+
           {view === 'brand' && (
             <Field title="Brand">
-              <Select value={brandId} onChange={(event) => setBrandId(event.target.value)} aria-label="Brand">
+              <Select value={brandId} onChange={(event) => { setBrandId(event.target.value); setSelectedRosterId(null) }} aria-label="Brand">
                 <option value="">All brands</option>
-                {(brands.data?.content || []).map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
+                {(brands.data || []).map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
               </Select>
             </Field>
           )}
-          {view === 'pod' && (
+          {view === 'pod' && canManage && (
             <Field title="Pod">
-              <Select value={podId} onChange={(event) => setPodId(event.target.value)} aria-label="Pod">
+              <Select value={podId} onChange={(event) => { setPodId(event.target.value); setSelectedRosterId(null) }} aria-label="Pod">
                 <option value="">All pods</option>
-                {(pods.data?.content || []).map((pod) => <option key={pod.id} value={pod.id}>{pod.name}</option>)}
+                {(pods.data || []).map((pod) => <option key={pod.id} value={pod.id}>{pod.name}</option>)}
               </Select>
             </Field>
           )}
@@ -244,7 +323,7 @@ export default function RosterPage() {
             <Field title="Process">
               <Select value={processId} onChange={(event) => setProcessId(event.target.value)} aria-label="Process">
                 <option value="">All processes</option>
-                {(processes.data?.content || []).map((process) => <option key={process.id} value={process.id}>{process.name}</option>)}
+                {(processes.data || []).map((process) => <option key={process.id} value={process.id}>{process.name}</option>)}
               </Select>
             </Field>
           )}
@@ -252,8 +331,8 @@ export default function RosterPage() {
             <Field title="Employee">
               <Select value={employeeId} onChange={(event) => setEmployeeId(event.target.value)} aria-label="Employee">
                 <option value="">All employees</option>
-                {(employees.data?.content || []).map((employee) => (
-                  <option key={employee.id} value={employee.id}>{employee.firstName} {employee.lastName}</option>
+                {(staff.data || []).map((employee) => (
+                  <option key={employee.id} value={employee.id}>{employee.name}</option>
                 ))}
               </Select>
             </Field>
@@ -264,21 +343,24 @@ export default function RosterPage() {
               <Button busy={validate.isPending} onClick={() => validate.mutate()}>
                 {validate.isPending ? 'Validating…' : 'Validate roster'}
               </Button>
+              {canEdit && review.isSuccess && !conflicts.some((conflict) => conflict.blocking) && (
+                <Button onClick={() => setPublishing(true)}>Publish roster</Button>
+              )}
             </div>
           )}
         </div>
 
-        {(brands.isError || pods.isError || processes.isError || employees.isError) && (
-          <Failure error={brands.error || pods.error || processes.error || employees.error} />
+        {(brands.isError || pods.isError || processes.isError || staff.isError || holidays.isError) && (
+          <Failure error={brands.error || pods.error || processes.error || staff.error || holidays.error} />
         )}
       </section>
 
       <Result query={rosters}>
-        {rosters.data?.content?.length ? (
+        {activeRoster ? (
           <>
-            {rosters.data.content.length > 1 && (
+            {availableRosters.length > 1 && (
               <div className="roster-list" aria-label="Generated rosters">
-                {rosters.data.content.map((roster) => (
+                {availableRosters.map((roster) => (
                   <button
                     key={roster.id}
                     type="button"
@@ -305,15 +387,15 @@ export default function RosterPage() {
                 </Card>
                 <Card className="summary-tile">
                   <span>Entries</span>
-                  <strong>{activeRoster.totalEntries ?? entries.data?.content?.length ?? 0}</strong>
+                  <strong>{entries.data?.length ?? activeRoster.totalEntries}</strong>
                 </Card>
                 <Card className="summary-tile">
                   <span>Uncovered</span>
-                  <strong className={activeRoster.uncoveredCount ? 'danger-text' : ''}>{activeRoster.uncoveredCount ?? 0}</strong>
+                  <strong>{review.isSuccess ? coverage.filter((slot) => slot.covered < slot.required).length : activeRoster.uncoveredCount}</strong>
                 </Card>
                 <Card className="summary-tile">
                   <span>Issues</span>
-                  <strong className={activeRoster.issueCount ? 'danger-text' : ''}>{activeRoster.issueCount ?? conflicts.data?.length ?? 0}</strong>
+                  <strong>{review.isSuccess ? conflicts.length : activeRoster.issueCount}</strong>
                 </Card>
               </div>
             )}
@@ -326,12 +408,11 @@ export default function RosterPage() {
                     <p>{period(activeRoster)} · {filteredEntries.length} displayed entries</p>
                   </div>
                   <div className="panel-title-actions">
-                    {canManage && rosterId && (
+                    {canEdit && (
                       <Button onClick={() => setEntryDialog({ mode: 'create' })}>
                         <Plus size={15} aria-hidden="true" /> Add entry
                       </Button>
                     )}
-                    <Filter size={17} aria-hidden="true" />
                   </div>
                 </div>
 
@@ -357,22 +438,28 @@ export default function RosterPage() {
                               <span className="employee-name" title={row.name}>{row.name}</span>
                             </th>
                             {calendarDays.map((day) => {
-                              const entry = row.cells[day.key]
+                              const dailyEntries = row.cells[day.key] || []
+                              const notes = view === 'employee'
+                                ? absenceLabels(row.id === employeeId ? employeeDetail.data : undefined, day, monthHolidays)
+                                : []
                               return (
                                 <td key={day.key} className={day.weekend ? 'weekend' : ''}>
-                                  {entry ? (
-                                    <button
-                                      type="button"
-                                      className={`roster-cell ${canManage ? 'editable' : ''}`}
-                                      title={canManage
-                                        ? `Edit ${entry.brandName} / ${entry.processName} on ${entry.scheduledDate}`
-                                        : `${entry.brandName} / ${entry.processName} on ${entry.scheduledDate}`}
-                                      disabled={!canManage}
-                                      onClick={() => canManage && setEntryDialog({ mode: 'edit', entry })}
-                                    >
-                                      {String(entry.brandName || '—').slice(0, 3).toUpperCase()}
-                                    </button>
-                                  ) : canManage ? (
+                                  {[...new Set(notes)].map((note) => <span className="roster-day-note" key={note}>{note}</span>)}
+                                  {dailyEntries.map((entry) => {
+                                    const blocked = flaggedAssignments.has(assignmentKey(
+                                      entry.employeeId, entry.brandId, entry.processId, entry.scheduledDate,
+                                    ))
+                                    return (
+                                      <button key={entry.id} type="button"
+                                        className={`roster-cell ${canEdit ? 'editable' : ''} ${blocked ? 'blocked' : ''}`}
+                                        title={`${entry.brandName} / ${entry.processName} on ${entry.scheduledDate}${blocked ? ' · Blocking conflict' : ''}`}
+                                        disabled={!canEdit} onClick={() => setEntryDialog({ mode: 'edit', entry })}>
+                                        {blocked && <AlertTriangle size={12} aria-label="Blocking conflict" />}
+                                        {entry.brandName} / {entry.processName}
+                                      </button>
+                                    )
+                                  })}
+                                  {!dailyEntries.length && !notes.length && (canEdit ? (
                                     <button
                                       type="button"
                                       className="roster-cell-empty"
@@ -384,7 +471,7 @@ export default function RosterPage() {
                                     </button>
                                   ) : (
                                     <span className="roster-cell-empty" aria-hidden="true">·</span>
-                                  )}
+                                  ))}
                                 </td>
                               )
                             })}
@@ -400,7 +487,6 @@ export default function RosterPage() {
 
               <aside className="roster-aside">
                 <section
-                  key={`conflicts-${conflicts.dataUpdatedAt || 'idle'}`}
                   className={`panel conflict-panel ${hasConflicts ? 'has-conflicts' : ''}`}
                   aria-live="polite"
                 >
@@ -409,27 +495,30 @@ export default function RosterPage() {
                       <h2>Conflicts</h2>
                       <p>Live validation findings</p>
                     </div>
-                    {hasConflicts ? <Badge tone="danger">{conflicts.data.length}</Badge> : <CheckCircle2 size={17} aria-hidden="true" />}
+                    {hasConflicts ? <Badge tone={displayedConflicts.some((item) => item.blocking) ? 'danger' : 'neutral'}>
+                      {displayedConflicts.length}
+                    </Badge> : <CheckCircle2 size={17} aria-hidden="true" />}
                   </div>
-                  {conflicts.isPending ? (
+                  {review.isPending ? (
                     <Loading labelText="Loading conflicts" />
-                  ) : conflicts.isError ? (
-                    <Failure error={conflicts.error} retry={() => conflicts.refetch()} />
+                  ) : review.isError ? (
+                    <Failure error={review.error} retry={() => review.refetch()} />
                   ) : hasConflicts ? (
                     <ul className="conflict-list">
-                      {conflicts.data.map((conflict, index) => (
+                      {displayedConflicts.map((conflict, index) => (
                         <li key={`${conflict.issueCode}-${conflict.date}-${index}`}>
                           <AlertTriangle size={14} aria-hidden="true" />
                           <div>
                             <strong>{label(conflict.issueCode)}</strong>
-                            <span>{conflict.date}</span>
+                            <span>{[conflict.date, staffNames.get(conflict.employeeId),
+                              conflict.blocking ? 'Blocking' : 'Preference'].filter(Boolean).join(' · ')}</span>
                             <p>{conflict.message}</p>
                           </div>
                         </li>
                       ))}
                     </ul>
                   ) : (
-                    <Empty title="No conflicts detected" description="Validate after any manual change to refresh this list." />
+                    <Empty title="No conflicts for this selection" />
                   )}
                 </section>
 
@@ -450,10 +539,10 @@ export default function RosterPage() {
                         pairs={[
                           ['Employee', `${employeeDetail.data.employee.firstName} ${employeeDetail.data.employee.lastName}`],
                           ['Code', employeeDetail.data.employee.employeeCode],
-                          ['Assignments', (employeeDetail.data.assignments?.content || employeeDetail.data.assignments || []).length],
-                          ['Weekly offs', (employeeDetail.data.offs?.content || employeeDetail.data.offs || []).length],
-                          ['Approved leaves', (employeeDetail.data.leaves?.content || employeeDetail.data.leaves || []).filter((item) => item.status === 'APPROVED').length],
-                          ['Availability overrides', (employeeDetail.data.availability?.content || employeeDetail.data.availability || []).length],
+                          ['Assignments', employeeDetail.data.assignments.length],
+                          ['Weekly offs', employeeDetail.data.offs.length],
+                          ['Approved leaves', employeeDetail.data.leaves.filter((item) => item.status === 'APPROVED').length],
+                          ['Availability overrides', employeeDetail.data.availability.length],
                         ]}
                       />
                     )}
@@ -461,17 +550,25 @@ export default function RosterPage() {
                 )}
               </aside>
             </div>
+            {view !== 'employee' && review.isSuccess && (
+              <CoverageByDay key={rosterId} slots={filteredCoverage} days={calendarDays}
+                onFindCover={canEdit && entries.isSuccess ? findCover : undefined} />
+            )}
           </>
         ) : (
           <Empty title="No rosters for this period" description="Generate a roster to begin reviewing coverage." />
         )}
       </Result>
 
-      {entryDialog && !removing && rosterId && (
+      {entryDialog && !removing && canEdit && (
         <RecordEditor
           title={entryDialog.mode === 'create' ? 'Add roster entry' : 'Edit roster entry'}
           fields={entryFields}
-          record={entryDialog.entry || { scheduledDate: entryDialog.date || '', employeeId: entryDialog.employeeId || '' }}
+          record={entryDialog.entry || {
+            scheduledDate: entryDialog.date || '', employeeId: entryDialog.employeeId || employeeId,
+            brandId: activeRoster.brandId || scopedBrand, processId: view === 'process' ? processId : '',
+          }}
+          params={{ employees: activeRoster.podId ? { podId: activeRoster.podId } : {} }}
           action={entryDialog.mode === 'create' ? 'Add entry' : 'Save changes'}
           save={(body) => (entryDialog.mode === 'create'
             ? rosterService.createEntry(rosterId, body)
@@ -500,6 +597,17 @@ export default function RosterPage() {
             invalidateRoster()
           }}
         />
+      )}
+
+      {publishing && canEdit && (
+        <ConfirmDialog title="Publish this roster?" description="Publishing locks the roster for editing."
+          action="Publish roster" save={() => rosterService.publish(rosterId)} onClose={() => setPublishing(false)}
+          onSaved={() => { setPublishing(false); invalidateRoster() }} />
+      )}
+
+      {replacement && canEdit && (
+        <ReplaceStaff rosterId={rosterId} slot={replacement.slot} entry={replacement.entry}
+          onClose={() => setReplacement(null)} onSaved={() => { setReplacement(null); invalidateRoster() }} />
       )}
     </>
   )

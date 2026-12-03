@@ -10,6 +10,7 @@ import com.datastraw.rosteriq.entity.Brand;
 import com.datastraw.rosteriq.entity.BrandProcessRule;
 import com.datastraw.rosteriq.entity.OperationalProcess;
 import com.datastraw.rosteriq.exception.DuplicateResourceException;
+import com.datastraw.rosteriq.exception.BusinessValidationException;
 import com.datastraw.rosteriq.dto.BrandProcessRuleDto.Request;
 import com.datastraw.rosteriq.dto.BrandProcessRuleDto.Response;
 import com.datastraw.rosteriq.repository.BrandProcessRuleRepository;
@@ -37,6 +38,10 @@ public class BrandProcessRuleService {
 
     private Response apply(BrandProcessRule row, Request request) {
         Records.period(request.effectiveFrom(), request.effectiveTo());
+        if ((request.shiftStart() == null) != (request.shiftEnd() == null)
+                || (request.shiftStart() != null && !request.shiftStart().isBefore(request.shiftEnd()))) {
+            throw new BusinessValidationException("Enter both shift times with an end time later on the same day.");
+        }
         Brand brand = records.lock(Brand.class, request.brandId());
         OperationalProcess operationalProcess = records.get(OperationalProcess.class, request.operationalProcessId());
         if (request.active() && repository.findByBrandIdAndOperationalProcessId(request.brandId(), request.operationalProcessId())
@@ -50,6 +55,8 @@ public class BrandProcessRuleService {
         row.setHolidayPolicy(request.holidayPolicy());
         row.setActive(request.active());
         row.setDefaultMinimumStaff(request.defaultMinimumStaff());
+        row.setShiftStart(request.shiftStart());
+        row.setShiftEnd(request.shiftEnd());
         row.setEffectiveFrom(request.effectiveFrom());
         row.setEffectiveTo(request.effectiveTo());
         return Response.from(records.flush(row));

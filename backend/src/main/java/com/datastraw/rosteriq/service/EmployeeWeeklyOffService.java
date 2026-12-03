@@ -48,6 +48,7 @@ public class EmployeeWeeklyOffService {
         row.setEffectiveFrom(request.effectiveFrom());
         row.setEffectiveTo(request.effectiveTo());
         row.setActive(request.active());
+        row.setPreferred(Boolean.TRUE.equals(request.preferred()));
         return Response.from(records.flush(row));
     }
 

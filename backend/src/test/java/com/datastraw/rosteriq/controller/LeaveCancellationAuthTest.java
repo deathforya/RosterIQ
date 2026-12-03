@@ -1,6 +1,7 @@
 package com.datastraw.rosteriq.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
@@ -24,6 +25,7 @@ import com.datastraw.rosteriq.entity.UserAccount;
 import com.datastraw.rosteriq.entity.enums.EmployeeStatus;
 import com.datastraw.rosteriq.entity.enums.UserRole;
 import com.datastraw.rosteriq.repository.EmployeeRepository;
+import com.datastraw.rosteriq.repository.LeaveRequestRepository;
 import com.datastraw.rosteriq.repository.PodRepository;
 import com.datastraw.rosteriq.repository.UserAccountRepository;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -41,6 +43,7 @@ class LeaveCancellationAuthTest {
     @Autowired PodRepository pods;
     @Autowired EmployeeRepository employees;
     @Autowired UserAccountRepository accounts;
+    @Autowired LeaveRequestRepository leaveRequests;
 
     private JsonNode callRaw(MockHttpServletRequestBuilder request, Object body, int expected, String token)
             throws Exception {
@@ -195,6 +198,21 @@ class LeaveCancellationAuthTest {
 
         String leaveId = createLeave(adminToken, memberId);
         callRaw(patch(API + "leaves/" + leaveId + "/cancel"), null, 401, null);
+    }
+
+    @Test
+    void bootstrappedAdminCanApproveCompOffAndIsRecordedAsReviewer() throws Exception {
+        String applicantId = newEmployee(newPod());
+        String adminToken = login(UserRole.ADMIN, null);
+        String accountId = callRaw(get(API + "auth/me"), null, 200, adminToken).get("accountId").asText();
+        var request = Map.of("employeeId", applicantId, "leaveType", "COMP_OFF",
+                "startDate", "2027-03-01", "endDate", "2027-03-01");
+        String leaveId = callRaw(post(API + "leaves"), request, 201, adminToken).get("id").asText();
+
+        var approved = callRaw(patch(API + "leaves/" + leaveId + "/approve"), null, 200, adminToken);
+        assertThat(approved.get("status").asText()).isEqualTo("APPROVED");
+        assertThat(leaveRequests.findById(UUID.fromString(leaveId)).orElseThrow().getReviewedByAccount())
+                .isEqualTo(UUID.fromString(accountId));
     }
 
     @Test

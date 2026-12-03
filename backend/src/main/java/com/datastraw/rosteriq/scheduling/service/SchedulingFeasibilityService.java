@@ -1,6 +1,8 @@
 package com.datastraw.rosteriq.scheduling.service;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +15,7 @@ import org.springframework.dao.support.DataAccessUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.datastraw.rosteriq.dto.RosterDto.ReplacementCandidate;
 import com.datastraw.rosteriq.entity.Brand;
 import com.datastraw.rosteriq.entity.BrandProcessRule;
 import com.datastraw.rosteriq.entity.CoverageRequirement;
@@ -24,6 +27,8 @@ import com.datastraw.rosteriq.entity.LeaveRequest;
 import com.datastraw.rosteriq.entity.OperationalProcess;
 import com.datastraw.rosteriq.entity.PublicHoliday;
 import com.datastraw.rosteriq.entity.RosterEntry;
+import com.datastraw.rosteriq.entity.enums.EmployeeStatus;
+import com.datastraw.rosteriq.entity.enums.RosterEntryStatus;
 import com.datastraw.rosteriq.exception.ResourceNotFoundException;
 import com.datastraw.rosteriq.repository.BrandProcessRuleRepository;
 import com.datastraw.rosteriq.repository.BrandRepository;
@@ -39,6 +44,7 @@ import com.datastraw.rosteriq.scheduling.coverage.CoveragePlanner;
 import com.datastraw.rosteriq.scheduling.engine.SchedulingFeasibilityEngine;
 import com.datastraw.rosteriq.scheduling.model.SchedulingFeasibilityRequest;
 import com.datastraw.rosteriq.scheduling.model.SchedulingFeasibilityResult;
+import com.datastraw.rosteriq.scheduling.model.DailyAllocation;
 
 @Service
 @Transactional(readOnly = true)
@@ -90,13 +96,16 @@ public class SchedulingFeasibilityService {
         OperationalProcess process = operationalProcessRepository.findById(processId)
                 .orElseThrow(() -> new ResourceNotFoundException("Operational process not found: " + processId));
 
-        return loadContext(Set.of(employeeId), Set.of(brandId), false, date, date, region)
+        return loadContext(Set.of(employeeId), Set.of(brandId), false, date, date, region, Set.of())
                 .evaluate(employee, brand, process, date);
     }
 
-    public ValidationContext buildContext(List<RosterEntry> entries, UUID rosterBrandId,
+    public ValidationContext buildContext(List<RosterEntry> entries, UUID rosterBrandId, UUID rosterPodId,
             LocalDate firstDay, LocalDate lastDay, String region) {
-        Set<UUID> employeeIds = new HashSet<>();
+        Set<UUID> podEmployees = rosterPodId == null ? Set.of() : employeeRepository.findByPodId(rosterPodId).stream()
+                .filter(employee -> employee.getStatus() == EmployeeStatus.ACTIVE)
+                .map(Employee::getId).collect(Collectors.toSet());
+        Set<UUID> employeeIds = new HashSet<>(podEmployees);
         Set<UUID> brandIds = new HashSet<>();
         if (rosterBrandId != null) {
             brandIds.add(rosterBrandId);
@@ -110,14 +119,54 @@ public class SchedulingFeasibilityService {
             if (date.isBefore(from)) from = date;
             if (date.isAfter(to)) to = date;
         }
-        return loadContext(employeeIds, brandIds, rosterBrandId == null, from, to, region);
+        return loadContext(employeeIds, brandIds, rosterBrandId == null, from, to, region, podEmployees);
+    }
+
+    public List<ReplacementCandidate> findReplacements(Brand brand, OperationalProcess process, LocalDate date,
+            UUID podId, String region, List<RosterEntry> entries) {
+        Map<UUID, Employee> candidates = employeeAssignmentRepository
+                .findByBrandIdAndOperationalProcessId(brand.getId(), process.getId()).stream()
+                .map(EmployeeAssignment::getEmployee)
+                .filter(employee -> podId == null || (employee.getPod() != null && podId.equals(employee.getPod().getId())))
+                .collect(Collectors.toMap(Employee::getId, Function.identity(), (first, second) -> first));
+        Set<UUID> brandIds = new HashSet<>(Set.of(brand.getId()));
+        List<RosterEntry> existing = entries.stream()
+                .filter(entry -> entry.getStatus() == RosterEntryStatus.SCHEDULED
+                        && date.equals(entry.getScheduledDate()) && candidates.containsKey(entry.getEmployee().getId()))
+                .toList();
+        for (RosterEntry entry : existing) {
+            brandIds.add(entry.getBrand().getId());
+        }
+        ValidationContext context = loadContext(candidates.keySet(), brandIds, false, date, date, region, Set.of());
+        DailyAllocation dailyAllocation = new DailyAllocation();
+        Set<UUID> alreadyCovering = new HashSet<>();
+        for (RosterEntry entry : existing) {
+            if (brand.getId().equals(entry.getBrand().getId()) && process.getId().equals(entry.getOperationalProcess().getId())) {
+                alreadyCovering.add(entry.getEmployee().getId());
+            }
+            SchedulingFeasibilityResult result = context.evaluate(entry);
+            if (result.eligible()) {
+                dailyAllocation.add(result);
+            }
+        }
+        List<ReplacementCandidate> available = new ArrayList<>();
+        for (Employee employee : candidates.values()) {
+            SchedulingFeasibilityResult result = context.evaluate(employee, brand, process, date);
+            if (!alreadyCovering.contains(employee.getId()) && result.eligible()
+                    && dailyAllocation.conflict(result).isEmpty()) {
+                available.add(new ReplacementCandidate(employee.getId(),
+                        employee.getFirstName() + " " + employee.getLastName(), !result.violations().isEmpty()));
+            }
+        }
+        return available.stream().sorted(Comparator.comparing(ReplacementCandidate::preferredOff)
+                .thenComparing(ReplacementCandidate::name).thenComparing(ReplacementCandidate::id)).toList();
     }
 
     private ValidationContext loadContext(Set<UUID> employeeIds, Set<UUID> brandIds, boolean allBrands,
-            LocalDate from, LocalDate to, String region) {
+            LocalDate from, LocalDate to, String region, Set<UUID> podEmployees) {
         List<BrandProcessRule> rules = brandProcessRuleRepository.findActiveForValidation(allBrands, brandIds, from, to);
         Set<UUID> ruleIds = rules.stream().map(BrandProcessRule::getId).collect(Collectors.toSet());
-        return new ValidationContext(region, rules,
+        return new ValidationContext(region, rules, podEmployees,
                 ruleIds.isEmpty() ? List.of() : coverageRequirementRepository.findForValidation(ruleIds, from, to),
                 publicHolidayRepository.findByDateBetween(from, to),
                 employeeIds.isEmpty() ? List.of() : employeeAssignmentRepository.findForValidation(employeeIds, from, to),
@@ -126,13 +175,12 @@ public class SchedulingFeasibilityService {
                 employeeIds.isEmpty() ? List.of() : leaveRequestRepository.findForValidation(employeeIds, from, to));
     }
 
-    public record RequiredCoverage(UUID brandId, UUID processId, LocalDate date, int minimumStaff) {}
-
     public static final class ValidationContext {
         private record BrandProcess(UUID brandId, UUID processId) {}
 
         private final SchedulingFeasibilityEngine engine = new SchedulingFeasibilityEngine();
         private final String region;
+        private final Set<UUID> podEmployees;
         private final List<BrandProcessRule> rules;
         private final List<PublicHoliday> holidays;
         private final Map<BrandProcess, List<BrandProcessRule>> rulesByPair;
@@ -143,10 +191,12 @@ public class SchedulingFeasibilityService {
         private final Map<UUID, List<EmployeeAvailability>> availabilityByEmployee;
         private final Map<UUID, List<LeaveRequest>> leavesByEmployee;
 
-        private ValidationContext(String region, List<BrandProcessRule> rules, List<CoverageRequirement> coverage,
+        private ValidationContext(String region, List<BrandProcessRule> rules, Set<UUID> podEmployees,
+                List<CoverageRequirement> coverage,
                 List<PublicHoliday> holidays, List<EmployeeAssignment> assignments, List<EmployeeWeeklyOff> weeklyOffs,
                 List<EmployeeAvailability> availability, List<LeaveRequest> leaves) {
             this.region = region;
+            this.podEmployees = podEmployees;
             this.rules = List.copyOf(rules);
             this.holidays = List.copyOf(holidays);
             rulesByPair = index(rules, r -> new BrandProcess(r.getBrand().getId(), r.getOperationalProcess().getId()));
@@ -187,12 +237,15 @@ public class SchedulingFeasibilityService {
                     .build());
         }
 
-        public List<RequiredCoverage> requiredCoverage(UUID rosterBrandId, LocalDate firstDay, LocalDate lastDay) {
+        public List<CoveragePlanner.CoverageSlot> requiredCoverage(UUID rosterBrandId, UUID rosterPodId,
+                LocalDate firstDay, LocalDate lastDay) {
             List<BrandProcessRule> coverageRules = rosterBrandId == null ? rules : rules.stream()
                     .filter(r -> r.getBrand().getId().equals(rosterBrandId)).toList();
-            return CoveragePlanner.build(coverageRules, firstDay, lastDay, holidays, region, coverageByRule).stream()
-                    .map(s -> new RequiredCoverage(s.brand().getId(), s.process().getId(), s.date(), s.minimumStaff()))
-                    .toList();
+            var slots = CoveragePlanner.build(coverageRules, firstDay, lastDay, holidays, region, coverageByRule);
+            if (rosterPodId == null) return slots;
+            List<EmployeeAssignment> podAssignments = podEmployees.stream()
+                    .flatMap(id -> assignmentsByEmployee.getOrDefault(id, List.of()).stream()).toList();
+            return CoveragePlanner.forPod(slots, podAssignments, firstDay, lastDay);
         }
     }
 }

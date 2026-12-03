@@ -2,9 +2,12 @@ package com.datastraw.rosteriq.service;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.data.domain.Page;
@@ -20,6 +23,7 @@ import com.datastraw.rosteriq.entity.Roster;
 import com.datastraw.rosteriq.entity.RosterEntry;
 import com.datastraw.rosteriq.entity.RosterIssue;
 import com.datastraw.rosteriq.entity.enums.RosterEntryStatus;
+import com.datastraw.rosteriq.entity.enums.EmployeeStatus;
 import com.datastraw.rosteriq.entity.enums.RosterIssueSeverity;
 import com.datastraw.rosteriq.entity.enums.RosterIssueStatus;
 import com.datastraw.rosteriq.entity.enums.RosterStatus;
@@ -32,11 +36,13 @@ import com.datastraw.rosteriq.repository.RosterEntryRepository;
 import com.datastraw.rosteriq.repository.RosterIssueRepository;
 import com.datastraw.rosteriq.repository.RosterRepository;
 import com.datastraw.rosteriq.repository.RosterSpecifications;
+import com.datastraw.rosteriq.scheduling.model.ConstraintType;
+import com.datastraw.rosteriq.scheduling.model.DailyAllocation;
 import com.datastraw.rosteriq.scheduling.model.SchedulingFeasibilityResult;
+import com.datastraw.rosteriq.scheduling.model.SchedulingViolationCodes;
 import com.datastraw.rosteriq.scheduling.service.MonthlyRosterGenerationService;
 import com.datastraw.rosteriq.scheduling.service.MonthlyRosterGenerationService.RosterGenerationResult;
 import com.datastraw.rosteriq.scheduling.service.SchedulingFeasibilityService;
-import com.datastraw.rosteriq.scheduling.service.SchedulingFeasibilityService.RequiredCoverage;
 import com.datastraw.rosteriq.scheduling.service.SchedulingFeasibilityService.ValidationContext;
 import com.datastraw.rosteriq.security.AccountIdentity;
 
@@ -45,6 +51,8 @@ import jakarta.persistence.EntityManager;
 @Service
 @Transactional(readOnly = true)
 public class RosterService {
+    private record Slot(UUID brandId, UUID processId, LocalDate date) {}
+    private record EmployeeSlot(UUID employeeId, Slot slot) {}
 
     private final RosterRepository rosterRepository;
     private final RosterEntryRepository rosterEntryRepository;
@@ -135,26 +143,67 @@ public class RosterService {
 
     @Transactional
     public RosterDto.ValidationResponse validate(UUID rosterId) {
-        Roster roster = rosterRepository.findById(rosterId)
-                .orElseThrow(() -> new ResourceNotFoundException("Roster not found: " + rosterId));
-        checkPodAccess(roster);
         checkAdminOrOps();
-        return doValidate(roster, true);
+        return doValidate(lockRoster(rosterId));
     }
 
     public List<RosterDto.ConflictResponse> conflicts(UUID rosterId) {
+        return review(rosterId).conflicts();
+    }
+
+    public RosterDto.ReviewResponse review(UUID rosterId) {
         Roster roster = rosterRepository.findById(rosterId)
                 .orElseThrow(() -> new ResourceNotFoundException("Roster not found: " + rosterId));
         checkPodAccess(roster);
-        return doValidate(roster, false).conflicts();
+        return inspect(roster, rosterEntryRepository.findByRosterId(rosterId));
+    }
+
+    public List<RosterDto.EmployeeOption> staff(UUID rosterId) {
+        Roster roster = rosterRepository.findById(rosterId)
+                .orElseThrow(() -> new ResourceNotFoundException("Roster not found: " + rosterId));
+        checkPodAccess(roster);
+        List<Employee> employees = roster.getPod() == null ? employeeRepository.findAll()
+                : employeeRepository.findByPodId(roster.getPod().getId());
+        return employees.stream().filter(employee -> employee.getStatus() == EmployeeStatus.ACTIVE)
+                .map(employee -> new RosterDto.EmployeeOption(employee.getId(),
+                        employee.getFirstName() + " " + employee.getLastName(),
+                        employee.getPod() == null ? null : employee.getPod().getId()))
+                .sorted(Comparator.comparing(RosterDto.EmployeeOption::name).thenComparing(RosterDto.EmployeeOption::id))
+                .toList();
+    }
+
+    public List<RosterDto.ReplacementCandidate> replacements(UUID rosterId, UUID brandId, UUID processId, LocalDate date) {
+        checkAdminOrOps();
+        Roster roster = rosterRepository.findById(rosterId)
+                .orElseThrow(() -> new ResourceNotFoundException("Roster not found: " + rosterId));
+        Brand brand = brandRepository.findById(brandId)
+                .orElseThrow(() -> new ResourceNotFoundException("Brand not found: " + brandId));
+        OperationalProcess process = processRepository.findById(processId)
+                .orElseThrow(() -> new ResourceNotFoundException("Process not found: " + processId));
+        if (date.getMonthValue() != roster.getMonth() || date.getYear() != roster.getYear()
+                || (roster.getBrand() != null && !roster.getBrand().getId().equals(brandId))) {
+            throw new BusinessValidationException("Date and brand must match the roster scope.");
+        }
+        return feasibilityService.findReplacements(brand, process, date,
+                roster.getPod() == null ? null : roster.getPod().getId(), roster.getRegion(),
+                rosterEntryRepository.findByRosterId(rosterId));
+    }
+
+    @Transactional
+    public RosterDto.Response publish(UUID rosterId) {
+        checkAdminOrOps();
+        Roster roster = lockRoster(rosterId);
+        if (!doValidate(roster).valid()) {
+            throw new BusinessValidationException("Resolve all blocking conflicts before publishing.");
+        }
+        roster.setStatus(RosterStatus.PUBLISHED);
+        return toResponse(roster);
     }
 
     @Transactional
     public RosterDto.EntryResponse createEntry(UUID rosterId, RosterDto.EntryCreateRequest request) {
         checkAdminOrOps();
-        Roster roster = rosterRepository.findById(rosterId)
-                .orElseThrow(() -> new ResourceNotFoundException("Roster not found: " + rosterId));
-        checkPodAccess(roster);
+        Roster roster = lockRoster(rosterId);
         ensureEditable(roster);
 
         Employee employee = employeeRepository.findById(request.employeeId())
@@ -165,6 +214,7 @@ public class RosterService {
                 .orElseThrow(() -> new ResourceNotFoundException("Process not found: " + request.processId()));
         checkPodAccess(employee);
 
+        ensureInScope(roster, employee, brand, request.scheduledDate());
         validateFeasibility(employee.getId(), brand.getId(), process.getId(), request.scheduledDate(),
                 roster.getRegion());
 
@@ -178,16 +228,14 @@ public class RosterService {
         entry.setStatus(RosterEntryStatus.SCHEDULED);
         rosterEntryRepository.save(entry);
 
-        doValidate(roster, true);
+        rejectOverbooking(entry, doValidate(roster));
         return toEntryResponse(entry);
     }
 
     @Transactional
     public RosterDto.EntryResponse updateEntry(UUID rosterId, UUID entryId, RosterDto.EntryUpdateRequest request) {
         checkAdminOrOps();
-        Roster roster = rosterRepository.findById(rosterId)
-                .orElseThrow(() -> new ResourceNotFoundException("Roster not found: " + rosterId));
-        checkPodAccess(roster);
+        Roster roster = lockRoster(rosterId);
         ensureEditable(roster);
         RosterEntry entry = rosterEntryRepository.findById(entryId)
                 .orElseThrow(() -> new ResourceNotFoundException("Roster entry not found: " + entryId));
@@ -207,6 +255,7 @@ public class RosterService {
         LocalDate date = request.scheduledDate() == null ? entry.getScheduledDate() : request.scheduledDate();
 
         checkPodAccess(employee);
+        ensureInScope(roster, employee, brand, date);
         validateFeasibility(employee.getId(), brand.getId(), process.getId(), date, roster.getRegion());
 
         entry.setEmployee(employee);
@@ -215,16 +264,14 @@ public class RosterService {
         entry.setScheduledDate(date);
         rosterEntryRepository.save(entry);
 
-        doValidate(roster, true);
+        rejectOverbooking(entry, doValidate(roster));
         return toEntryResponse(entry);
     }
 
     @Transactional
     public void deleteEntry(UUID rosterId, UUID entryId) {
         checkAdminOrOps();
-        Roster roster = rosterRepository.findById(rosterId)
-                .orElseThrow(() -> new ResourceNotFoundException("Roster not found: " + rosterId));
-        checkPodAccess(roster);
+        Roster roster = lockRoster(rosterId);
         ensureEditable(roster);
         RosterEntry entry = rosterEntryRepository.findById(entryId)
                 .orElseThrow(() -> new ResourceNotFoundException("Roster entry not found: " + entryId));
@@ -232,7 +279,26 @@ public class RosterService {
             throw new BusinessValidationException("Entry does not belong to roster");
         }
         rosterEntryRepository.delete(entry);
-        doValidate(roster, true);
+        doValidate(roster);
+    }
+
+    private Roster lockRoster(UUID rosterId) {
+        return rosterRepository.findLockedById(rosterId)
+                .orElseThrow(() -> new ResourceNotFoundException("Roster not found: " + rosterId));
+    }
+
+    private void rejectOverbooking(RosterEntry entry, RosterDto.ValidationResponse validation) {
+        for (RosterDto.ConflictResponse conflict : validation.conflicts()) {
+            if (entry.getEmployee().getId().equals(conflict.employeeId())
+                    && entry.getScheduledDate().equals(conflict.date())
+                    && (SchedulingViolationCodes.DAILY_CAPACITY_EXCEEDED.equals(conflict.issueCode())
+                            || SchedulingViolationCodes.SHIFT_OVERLAP.equals(conflict.issueCode())
+                            || ("DUPLICATE_ROSTER_ENTRY".equals(conflict.issueCode())
+                                && entry.getBrand().getId().equals(conflict.brandId())
+                                && entry.getOperationalProcess().getId().equals(conflict.processId())))) {
+                throw new BusinessValidationException(conflict.message());
+            }
+        }
     }
 
     private void validateFeasibility(UUID employeeId, UUID brandId, UUID processId, LocalDate date, String region) {
@@ -246,71 +312,104 @@ public class RosterService {
         }
     }
 
-    private RosterDto.ValidationResponse doValidate(Roster roster, boolean persist) {
-        List<RosterEntry> entries = rosterEntryRepository.findByRosterId(roster.getId());
+    private RosterDto.ReviewResponse inspect(Roster roster, List<RosterEntry> entries) {
         LocalDate firstDay = LocalDate.of(roster.getYear(), roster.getMonth(), 1);
         LocalDate lastDay = firstDay.withDayOfMonth(firstDay.lengthOfMonth());
         UUID rosterBrandId = roster.getBrand() == null ? null : roster.getBrand().getId();
-        ValidationContext context = feasibilityService.buildContext(entries, rosterBrandId, firstDay, lastDay, roster.getRegion());
+        UUID rosterPodId = roster.getPod() == null ? null : roster.getPod().getId();
+        ValidationContext context = feasibilityService.buildContext(entries, rosterBrandId, rosterPodId,
+                firstDay, lastDay, roster.getRegion());
         List<RosterDto.ConflictResponse> conflicts = new ArrayList<>();
-        Map<String, Long> scheduledBySlot = new HashMap<>();
+        List<RosterDto.CoverageResponse> coverage = new ArrayList<>();
+        Map<Slot, Integer> scheduledBySlot = new HashMap<>();
+        Set<EmployeeSlot> staffBySlot = new HashSet<>();
+        DailyAllocation dailyAllocation = new DailyAllocation();
 
-        for (RosterEntry entry : entries) {
-            SchedulingFeasibilityResult result = context.evaluate(entry);
-            scheduledBySlot.merge(entry.getBrand().getId() + "|" + entry.getOperationalProcess().getId()
-                    + "|" + entry.getScheduledDate(), 1L, Long::sum);
-            if (!result.eligible()) {
-                for (var v : result.violations()) {
-                    conflicts.add(new RosterDto.ConflictResponse(
-                            v.code(), mapSeverity(v.constraintType().name()),
-                            entry.getScheduledDate(), entry.getEmployee().getId(),
-                            entry.getBrand().getId(), entry.getOperationalProcess().getId(),
-                            v.message(), true));
-                }
+        for (RosterEntry entry : entries.stream()
+                .filter(item -> item.getStatus() == RosterEntryStatus.SCHEDULED)
+                .sorted(Comparator.comparing(RosterEntry::getId)).toList()) {
+            UUID employeeId = entry.getEmployee().getId();
+            UUID brandId = entry.getBrand().getId();
+            UUID processId = entry.getOperationalProcess().getId();
+            LocalDate date = entry.getScheduledDate();
+            if (!inScope(roster, entry.getEmployee(), entry.getBrand(), date)) {
+                conflicts.add(new RosterDto.ConflictResponse("ENTRY_OUTSIDE_SCOPE", RosterIssueSeverity.HARD,
+                        date, employeeId, brandId, processId, "Entry is outside the roster month, pod or brand.", true));
+                continue;
             }
+            SchedulingFeasibilityResult result = context.evaluate(entry);
+            for (var violation : result.violations()) {
+                conflicts.add(new RosterDto.ConflictResponse(violation.code(),
+                        RosterIssueSeverity.valueOf(violation.constraintType().name()), date, employeeId, brandId,
+                        processId, violation.message(), violation.constraintType() == ConstraintType.HARD));
+            }
+            if (!result.eligible()) continue;
+            Slot slot = new Slot(brandId, processId, date);
+            EmployeeSlot employeeSlot = new EmployeeSlot(employeeId, slot);
+            if (staffBySlot.contains(employeeSlot)) {
+                conflicts.add(new RosterDto.ConflictResponse("DUPLICATE_ROSTER_ENTRY", RosterIssueSeverity.HARD,
+                        date, employeeId, brandId, processId, "Employee is already rostered for this slot.", true));
+                continue;
+            }
+            var overbooking = dailyAllocation.conflict(result);
+            if (overbooking.isPresent()) {
+                var violation = overbooking.get();
+                conflicts.add(new RosterDto.ConflictResponse(violation.code(),
+                        RosterIssueSeverity.HARD, date, employeeId, brandId, processId,
+                        violation.message(), true));
+                continue;
+            }
+            dailyAllocation.add(result);
+            staffBySlot.add(employeeSlot);
+            scheduledBySlot.merge(slot, 1, Integer::sum);
         }
 
-        for (RequiredCoverage slot : context.requiredCoverage(rosterBrandId, firstDay, lastDay)) {
-            long scheduled = scheduledBySlot.getOrDefault(
-                    slot.brandId() + "|" + slot.processId() + "|" + slot.date(), 0L);
+        for (var slot : context.requiredCoverage(rosterBrandId, rosterPodId, firstDay, lastDay)) {
+            UUID brandId = slot.brand().getId();
+            UUID processId = slot.process().getId();
+            int scheduled = scheduledBySlot.getOrDefault(new Slot(brandId, processId, slot.date()), 0);
+            coverage.add(new RosterDto.CoverageResponse(brandId, slot.brand().getName(),
+                    processId, slot.process().getName(), slot.date(), slot.minimumStaff(), scheduled,
+                    slot.rule().getShiftStart(), slot.rule().getShiftEnd()));
             if (scheduled < slot.minimumStaff()) {
                 conflicts.add(new RosterDto.ConflictResponse(
-                        "INSUFFICIENT_COVERAGE", RosterIssueSeverity.HARD, slot.date(), null,
-                        slot.brandId(), slot.processId(),
-                        "Required " + slot.minimumStaff() + " employees but " + scheduled + " scheduled.",
+                        SchedulingViolationCodes.INSUFFICIENT_COVERAGE, RosterIssueSeverity.HARD, slot.date(), null,
+                        brandId, processId, slot.brand().getName() + " / " + slot.process().getName()
+                                + ": " + scheduled + " eligible staff covering " + slot.minimumStaff() + " required.",
                         true));
             }
         }
+        return new RosterDto.ReviewResponse(conflicts, coverage);
+    }
+
+    private RosterDto.ValidationResponse doValidate(Roster roster) {
+        List<RosterEntry> entries = rosterEntryRepository.findByRosterId(roster.getId());
+        List<RosterDto.ConflictResponse> conflicts = inspect(roster, entries).conflicts();
 
         int hardCount = (int) conflicts.stream().filter(RosterDto.ConflictResponse::blocking).count();
         int softCount = conflicts.size() - hardCount;
 
-        if (persist) {
-            rosterIssueRepository.deleteAll(rosterIssueRepository.findByRosterId(roster.getId()));
-            for (RosterDto.ConflictResponse c : conflicts) {
-                RosterIssue issue = new RosterIssue();
-                issue.setId(UUID.randomUUID());
-                issue.setRoster(roster);
-                issue.setIssueDate(c.date());
-                issue.setBrand(c.brandId() == null ? null
-                        : entityManager.getReference(Brand.class, c.brandId()));
-                issue.setOperationalProcess(c.processId() == null ? null
-                        : entityManager.getReference(OperationalProcess.class, c.processId()));
-                issue.setIssueCode(c.issueCode());
-                issue.setSeverity(c.severity() == null ? RosterIssueSeverity.HARD : c.severity());
-                issue.setMessage(c.message());
-                issue.setResolutionStatus(RosterIssueStatus.OPEN);
-                entityManager.persist(issue);
-            }
-            roster.setIssueCount(conflicts.size());
-            roster.setUncoveredCount((int) conflicts.stream()
-                    .filter(c -> "INSUFFICIENT_COVERAGE".equals(c.issueCode())).count());
-            if (hardCount == 0) {
-                roster.setStatus(RosterStatus.VALIDATED);
-            } else {
-                roster.setStatus(RosterStatus.DRAFT);
-            }
-            rosterRepository.save(roster);
+        rosterIssueRepository.deleteAll(rosterIssueRepository.findByRosterId(roster.getId()));
+        for (RosterDto.ConflictResponse conflict : conflicts) {
+            RosterIssue issue = new RosterIssue();
+            issue.setId(UUID.randomUUID());
+            issue.setRoster(roster);
+            issue.setIssueDate(conflict.date());
+            issue.setBrand(conflict.brandId() == null ? null : entityManager.getReference(Brand.class, conflict.brandId()));
+            issue.setOperationalProcess(conflict.processId() == null ? null
+                    : entityManager.getReference(OperationalProcess.class, conflict.processId()));
+            issue.setIssueCode(conflict.issueCode());
+            issue.setSeverity(conflict.severity());
+            issue.setMessage(conflict.message());
+            issue.setResolutionStatus(RosterIssueStatus.OPEN);
+            entityManager.persist(issue);
+        }
+        roster.setIssueCount(conflicts.size());
+        roster.setUncoveredCount((int) conflicts.stream()
+                .filter(conflict -> SchedulingViolationCodes.INSUFFICIENT_COVERAGE.equals(conflict.issueCode())).count());
+        roster.setTotalEntries(entries.size());
+        if (roster.getStatus() != RosterStatus.PUBLISHED) {
+            roster.setStatus(hardCount == 0 ? RosterStatus.VALIDATED : RosterStatus.DRAFT);
         }
 
         boolean valid = hardCount == 0;
@@ -318,12 +417,17 @@ public class RosterService {
         return new RosterDto.ValidationResponse(valid, hardCount, softCount, conflicts, message);
     }
 
-    private RosterIssueSeverity mapSeverity(String name) {
-        try {
-            return RosterIssueSeverity.valueOf(name);
-        } catch (Exception e) {
-            return RosterIssueSeverity.HARD;
+    private void ensureInScope(Roster roster, Employee employee, Brand brand, LocalDate date) {
+        if (!inScope(roster, employee, brand, date)) {
+            throw new BusinessValidationException("Entry must match the roster month, pod and brand.");
         }
+    }
+
+    private boolean inScope(Roster roster, Employee employee, Brand brand, LocalDate date) {
+        return date.getMonthValue() == roster.getMonth() && date.getYear() == roster.getYear()
+                && (roster.getBrand() == null || roster.getBrand().getId().equals(brand.getId()))
+                && (roster.getPod() == null
+                        || (employee.getPod() != null && roster.getPod().getId().equals(employee.getPod().getId())));
     }
 
     private void ensureEditable(Roster roster) {
@@ -360,6 +464,7 @@ public class RosterService {
                 roster.getBrand() == null ? null : roster.getBrand().getName(),
                 roster.getPod() == null ? null : roster.getPod().getId(),
                 roster.getPod() == null ? null : roster.getPod().getName(),
+                roster.getRegion(),
                 roster.getStatus(), roster.getGeneratedAt(),
                 roster.getTotalEntries(), roster.getUncoveredCount(), roster.getIssueCount());
     }

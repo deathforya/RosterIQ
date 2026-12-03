@@ -19,7 +19,7 @@ public interface BrandProcessRuleRepository extends JpaRepository<BrandProcessRu
     @EntityGraph(attributePaths = {"brand", "operationalProcess"})
     List<BrandProcessRule> findByBrandId(UUID brandId);
 
-    @EntityGraph(attributePaths = "operatingDays")
+    @EntityGraph(attributePaths = {"operatingDays", "brand", "operationalProcess"})
     @Query("""
             select r from BrandProcessRule r where r.active = true
               and r.effectiveFrom <= :lastDay and (r.effectiveTo is null or r.effectiveTo >= :firstDay)

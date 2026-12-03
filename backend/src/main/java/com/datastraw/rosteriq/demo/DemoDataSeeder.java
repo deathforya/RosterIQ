@@ -1,6 +1,7 @@
 package com.datastraw.rosteriq.demo;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -94,7 +95,6 @@ public class DemoDataSeeder implements CommandLineRunner {
     @Transactional
     public void run(String... args) {
         LocalDate anchor = resolveAnchorDate();
-        LocalDate periodEnd = anchor.withDayOfMonth(anchor.lengthOfMonth());
         Map<String, Long> counts = countDomainRecords();
         long existingRecords = counts.values().stream().mapToLong(Long::longValue).sum();
         long demoMarkers = countDemoMarkers(anchor);
@@ -105,8 +105,8 @@ public class DemoDataSeeder implements CommandLineRunner {
             return;
         }
 
-        SeedStats stats = seed(anchor, periodEnd);
-        log.info("Demo seeding completed: period={} to {}, {}", anchor, periodEnd, stats);
+        SeedStats stats = seed(anchor);
+        log.info("Demo seeding completed: starting {}, {}", anchor, stats);
     }
 
     private LocalDate resolveAnchorDate() {
@@ -144,7 +144,7 @@ public class DemoDataSeeder implements CommandLineRunner {
                 markers++;
             }
         }
-        for (int i = 1; i <= 10; i++) {
+        for (int i = 1; i <= 25; i++) {
             if (brandRepository.findByName(brandName(i)).isPresent()) {
                 markers++;
             }
@@ -162,7 +162,7 @@ public class DemoDataSeeder implements CommandLineRunner {
         return markers;
     }
 
-    private SeedStats seed(LocalDate anchor, LocalDate periodEnd) {
+    private SeedStats seed(LocalDate anchor) {
         SeedStats stats = new SeedStats();
 
         List<Pod> pods = new ArrayList<>();
@@ -188,7 +188,7 @@ public class DemoDataSeeder implements CommandLineRunner {
         }
 
         List<Brand> brands = new ArrayList<>();
-        for (int i = 1; i <= 10; i++) {
+        for (int i = 1; i <= 25; i++) {
             Brand brand = new Brand();
             brand.setId(UUID.randomUUID());
             brand.setName(brandName(i));
@@ -223,14 +223,13 @@ public class DemoDataSeeder implements CommandLineRunner {
         Map<UUID, List<BrandProcessRule>> rulesByBrand = new LinkedHashMap<>();
         for (int brandIndex = 0; brandIndex < brands.size(); brandIndex++) {
             Brand brand = brands.get(brandIndex);
-            int processCount = brandIndex < 2 ? 3 : 2;
-            for (int processIndex = 0; processIndex < processCount; processIndex++) {
+            for (int processIndex = 0; processIndex < 2; processIndex++) {
                 BrandProcessRule rule = new BrandProcessRule();
                 rule.setId(UUID.randomUUID());
                 rule.setBrand(brand);
-                rule.setOperationalProcess(processes.get(processIndex));
+                rule.setOperationalProcess(processes.get((brandIndex + processIndex) % processes.size()));
                 Set<java.time.DayOfWeek> days = new HashSet<>();
-                if (processIndex == 0) {
+                if (processIndex == 0 || brandIndex % 3 == 0) {
                     days.addAll(List.of(java.time.DayOfWeek.values()));
                 } else {
                     days.addAll(List.of(java.time.DayOfWeek.MONDAY, java.time.DayOfWeek.TUESDAY,
@@ -241,10 +240,13 @@ public class DemoDataSeeder implements CommandLineRunner {
                 rule.setHolidayPolicy(processIndex == 0
                         ? HolidayPolicy.WORK_ON_PUBLIC_HOLIDAYS
                         : HolidayPolicy.HOLIDAYS_OFF);
+                if (brandIndex % 5 == 0) {
+                    rule.setShiftStart(LocalTime.of(processIndex == 0 ? 8 : 12, 0));
+                    rule.setShiftEnd(LocalTime.of(processIndex == 0 ? 12 : 16, 0));
+                }
                 rule.setActive(Boolean.TRUE);
                 rule.setDefaultMinimumStaff(1);
                 rule.setEffectiveFrom(anchor);
-                rule.setEffectiveTo(periodEnd);
                 BrandProcessRule savedRule = ruleRepository.save(rule);
                 rulesByBrand.computeIfAbsent(brand.getId(), key -> new ArrayList<>()).add(savedRule);
                 stats.rules++;
@@ -253,48 +255,34 @@ public class DemoDataSeeder implements CommandLineRunner {
                 coverage.setId(UUID.randomUUID());
                 coverage.setBrandProcessRule(savedRule);
                 coverage.setDayOfWeek(java.time.DayOfWeek.MONDAY);
-                coverage.setMinimumStaff(1);
+                coverage.setMinimumStaff(brandIndex == 20 && processIndex == 0 ? 2 : 1);
                 coverage.setEffectiveFrom(anchor);
-                coverage.setEffectiveTo(periodEnd);
                 coverageRepository.save(coverage);
                 stats.coverageRequirements++;
             }
         }
 
-        int cursor = 0;
-        for (int brandIndex = 0; brandIndex < 8; brandIndex++) {
+        for (int brandIndex = 0; brandIndex < 20; brandIndex++) {
             Brand brand = brands.get(brandIndex);
-            Employee employee = employees.get(cursor++);
+            Employee employee = employees.get(brandIndex);
             List<BrandProcessRule> brandRules = rulesByBrand.get(brand.getId());
             int allocation = 100 / brandRules.size();
             for (int ruleIndex = 0; ruleIndex < brandRules.size(); ruleIndex++) {
                 assign(stats, employee, brand, brandRules.get(ruleIndex).getOperationalProcess(),
-                        allocation, ruleIndex == 0, anchor, periodEnd);
+                        allocation, ruleIndex == 0, anchor);
             }
         }
 
-        for (int brandIndex = 8; brandIndex < 10; brandIndex++) {
-            Brand brand = brands.get(brandIndex);
+        int[][] multiEmployeeBrands = {{20, 21, 22}, {23, 24}, {25, 26}, {27, 28, 29}, {29, 30, 31}};
+        for (int groupIndex = 0; groupIndex < multiEmployeeBrands.length; groupIndex++) {
+            Brand brand = brands.get(20 + groupIndex);
             List<BrandProcessRule> brandRules = rulesByBrand.get(brand.getId());
-            int employeeCount = brandIndex == 8 ? 2 : 3;
-            for (int i = 0; i < employeeCount; i++) {
-                assign(stats, employees.get(cursor++), brand, brandRules.get(i % brandRules.size()).getOperationalProcess(),
-                        50, true, anchor, periodEnd);
+            int[] staffing = multiEmployeeBrands[groupIndex];
+            for (int i = 0; i < staffing.length; i++) {
+                int employeeIndex = staffing[i];
+                assign(stats, employees.get(employeeIndex), brand, brandRules.get(i % brandRules.size()).getOperationalProcess(),
+                        employeeIndex == 29 ? 50 : 100, i < brandRules.size(), anchor);
             }
-        }
-
-        Employee overlappingEmployee = employees.get(cursor++);
-        assign(stats, overlappingEmployee, brands.get(8), rulesByBrand.get(brands.get(8).getId()).get(0).getOperationalProcess(),
-                50, false, anchor, periodEnd);
-        assign(stats, overlappingEmployee, brands.get(9), rulesByBrand.get(brands.get(9).getId()).get(0).getOperationalProcess(),
-                50, false, anchor, periodEnd);
-
-        OperationalProcess firstProcess = rulesByBrand.get(brands.get(0).getId()).get(0).getOperationalProcess();
-        OperationalProcess secondProcess = rulesByBrand.get(brands.get(1).getId()).get(0).getOperationalProcess();
-        while (cursor < employees.size()) {
-            Employee employee = employees.get(cursor++);
-            assign(stats, employee, brands.get(0), firstProcess, 50, false, anchor, periodEnd);
-            assign(stats, employee, brands.get(1), secondProcess, 50, false, anchor, periodEnd);
         }
 
         java.time.DayOfWeek[] offs = { java.time.DayOfWeek.SATURDAY, java.time.DayOfWeek.SUNDAY, java.time.DayOfWeek.MONDAY };
@@ -304,8 +292,8 @@ public class DemoDataSeeder implements CommandLineRunner {
             weeklyOff.setEmployee(employees.get(i));
             weeklyOff.setDayOfWeek(offs[i % offs.length]);
             weeklyOff.setEffectiveFrom(anchor);
-            weeklyOff.setEffectiveTo(periodEnd);
             weeklyOff.setActive(Boolean.TRUE);
+            weeklyOff.setPreferred(i % 4 != 0);
             weeklyOffRepository.save(weeklyOff);
             stats.weeklyOffs++;
         }
@@ -325,7 +313,7 @@ public class DemoDataSeeder implements CommandLineRunner {
             LeaveRequest leave = new LeaveRequest();
             leave.setId(UUID.randomUUID());
             leave.setEmployee(employees.get(i));
-            leave.setLeaveType(LeaveType.PLANNED_LEAVE);
+            leave.setLeaveType(i == 7 ? LeaveType.COMP_OFF : LeaveType.PLANNED_LEAVE);
             leave.setStartDate(anchor.plusDays(14));
             leave.setEndDate(anchor.plusDays(16));
             leave.setStatus(LeaveStatus.APPROVED);
@@ -347,14 +335,13 @@ public class DemoDataSeeder implements CommandLineRunner {
     }
 
     private void assign(SeedStats stats, Employee employee, Brand brand, OperationalProcess process,
-            int allocation, boolean primary, LocalDate from, LocalDate to) {
+            int allocation, boolean primary, LocalDate from) {
         EmployeeAssignment assignment = new EmployeeAssignment();
         assignment.setId(UUID.randomUUID());
         assignment.setEmployee(employee);
         assignment.setBrand(brand);
         assignment.setOperationalProcess(process);
         assignment.setEffectiveFrom(from);
-        assignment.setEffectiveTo(to);
         assignment.setAllocationPercentage(allocation);
         assignment.setPrimaryAssignment(primary);
         assignment.setStatus(AssignmentStatus.ACTIVE);

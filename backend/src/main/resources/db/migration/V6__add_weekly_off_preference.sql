@@ -1,0 +1,1 @@
+ALTER TABLE employee_weekly_offs ADD COLUMN preferred BOOLEAN DEFAULT FALSE NOT NULL;

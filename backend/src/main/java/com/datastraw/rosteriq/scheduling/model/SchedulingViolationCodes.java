@@ -13,6 +13,9 @@ public final class SchedulingViolationCodes {
     public static final String ASSIGNMENT_MISSING = "ASSIGNMENT_MISSING";
     public static final String DUPLICATE_ASSIGNMENT = "DUPLICATE_ASSIGNMENT";
     public static final String WEEKLY_OFF_CONFLICT = "WEEKLY_OFF_CONFLICT";
+    public static final String PREFERRED_WEEKLY_OFF = "PREFERRED_WEEKLY_OFF";
+    public static final String DAILY_CAPACITY_EXCEEDED = "DAILY_CAPACITY_EXCEEDED";
+    public static final String SHIFT_OVERLAP = "SHIFT_OVERLAP";
     public static final String AVAILABILITY_UNAVAILABLE = "AVAILABILITY_UNAVAILABLE";
     public static final String LEAVE_CONFLICT = "LEAVE_CONFLICT";
     public static final String RULE_MISSING = "RULE_MISSING";

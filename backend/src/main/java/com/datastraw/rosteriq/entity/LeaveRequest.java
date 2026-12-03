@@ -71,6 +71,9 @@ public class LeaveRequest extends AbstractAuditableEntity {
     @Column(name = "reviewed_by")
     private UUID reviewedBy;
 
+    @Column(name = "reviewed_by_account")
+    private UUID reviewedByAccount;
+
     @AssertTrue(message = "Leave end date must be on or after start date")
     public boolean isLeavePeriodValid() {
         return startDate == null || endDate == null || !endDate.isBefore(startDate);

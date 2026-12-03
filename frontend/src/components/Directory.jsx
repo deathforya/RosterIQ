@@ -16,7 +16,7 @@ import {
 } from './Workspace.jsx'
 import { Confirm, RecordEditor } from './RecordEditor.jsx'
 
-export default function Directory({ kind }) {
+export default function Directory({ kind, listFilters = {}, defaults = {} }) {
   const schema = schemas[kind]
   const service = services[kind]
   const queryClient = useQueryClient()
@@ -37,6 +37,7 @@ export default function Directory({ kind }) {
     sort: schema.sort || (kind === 'employees' ? 'firstName,asc' : kind === 'holidays' ? 'date,asc' : 'name,asc'),
     ...(schema.noSearch ? {} : { [kind === 'holidays' ? 'region' : 'search']: search || undefined }),
     status: status || undefined,
+    ...listFilters,
   }
 
   const query = useQuery({
@@ -57,22 +58,30 @@ export default function Directory({ kind }) {
   const close = () => setMode('')
   const done = () => {
     queryClient.invalidateQueries({ queryKey: [kind] })
+    queryClient.invalidateQueries({ queryKey: ['rosterReview'] })
+    queryClient.invalidateQueries({ queryKey: ['employeeDetail'] })
     close()
   }
-  const open = (nextMode, row = {}) => {
+  const open = (nextMode, row = defaults) => {
     setItem(row)
     setMode(nextMode)
   }
 
-  const title = label(kind)
-  const hasStatus = schema.fields.some((field) => field[0] === 'status')
+  const title = schema.title || label(kind)
+  const hasStatus = schema.fields.some(([key, , options]) => key === 'status' && options.includes('ACTIVE'))
   const fields = schema.fields.filter((field) => !(kind === 'pods' && mode === 'new' && field[0] === 'leadEmployeeId'))
+  const rowName = (row) => schema.rowName ? label(schema.rowName(row)) : nameOf(row)
+  const display = (value) => {
+    if (Array.isArray(value)) return value.map(label).join(', ')
+    if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+    return value ?? '—'
+  }
   const detailPairs = schema.fields.map(([key, titleText]) => {
     if (key === 'status') return [titleText, label(item.status)]
     if (key === 'leadEmployeeId') return [titleText, item.leadName]
     const nameKey = `${key.slice(0, -2)}Name`
     if (key.endsWith('Id') && item[nameKey] != null) return [titleText, item[nameKey]]
-    return [titleText, item[key]]
+    return [titleText, display(item[key])]
   })
 
   return (
@@ -126,11 +135,11 @@ export default function Directory({ kind }) {
             rows={query.data?.content || []}
             empty="No matching records"
             render={(row) => [
-              <button key="name" type="button" className="link name-link" onClick={() => open('detail', row)}>{nameOf(row)}</button>,
+              <button key="name" type="button" className="link name-link" onClick={() => open('detail', row)}>{rowName(row)}</button>,
               ...schema.columns.map(([key]) => (
                 key === 'status'
                   ? <Status key={key} value={row[key]} />
-                  : <span key={key}>{row[key] || (key === 'region' ? 'All regions' : '—')}</span>
+                  : <span key={key}>{key === 'region' && !row[key] ? 'All regions' : display(row[key])}</span>
               )),
             ]}
           />
@@ -139,12 +148,12 @@ export default function Directory({ kind }) {
       </section>
 
       {mode === 'detail' && (
-        <Dialog title={nameOf(item)} onClose={close}>
+        <Dialog title={rowName(item)} onClose={close}>
           <Detail pairs={detailPairs} />
           {manage && (
             <footer className="dialog-actions">
-              {kind === 'holidays' && (
-                <Button variant="danger" onClick={() => setMode('delete')}>Delete holiday</Button>
+              {service.remove && (
+                <Button variant="danger" onClick={() => setMode('delete')}>Delete {schema.singular}</Button>
               )}
               {kind === 'assignments' && item.status === 'ACTIVE' && item.effectiveTo == null && (
                 <Button onClick={() => setMode('end')}>End assignment</Button>
@@ -183,9 +192,9 @@ export default function Directory({ kind }) {
 
       {mode === 'delete' && (
         <Confirm
-          title="Delete holiday?"
-          description={`${item.name} · ${item.date}`}
-          action="Delete holiday"
+          title={`Delete ${schema.singular}?`}
+          description={rowName(item)}
+          action={`Delete ${schema.singular}`}
           save={() => service.remove(item.id)}
           onClose={close}
           onSaved={done}

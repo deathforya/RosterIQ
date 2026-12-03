@@ -202,6 +202,7 @@ class RosterApiTest {
         assertThat(entries.get("totalElements").asInt()).isGreaterThan(0);
         String entryId = entries.get("content").get(0).get("id").asText();
         call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/v1/rosters/" + id + "/entries/" + entryId), null, 204);
+        call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/rosters/" + id + "/publish"), null, 400);
     }
 
     @Test
@@ -226,10 +227,9 @@ class RosterApiTest {
         var gen = call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/rosters/generate"),
                 Map.of("month", 6, "year", 2026, "brandId", brandId, "region", "IN"), 201);
         String id = gen.get("rosterId").asText();
-        // mark published via repository
-        var roster = rosters.findById(UUID.fromString(id)).orElseThrow();
-        roster.setStatus(com.datastraw.rosteriq.entity.enums.RosterStatus.PUBLISHED);
-        rosters.saveAndFlush(roster);
+        var published = call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                "/api/v1/rosters/" + id + "/publish"), null, 200);
+        assertThat(published.get("status").asText()).isEqualTo("PUBLISHED");
         var entries = call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/rosters/" + id + "/entries"), null, 200);
         String entryId = entries.get("content").get(0).get("id").asText();
         call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/v1/rosters/" + id + "/entries/" + entryId), null, 400);

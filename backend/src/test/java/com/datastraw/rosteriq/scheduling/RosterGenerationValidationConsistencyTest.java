@@ -27,12 +27,15 @@ import com.datastraw.rosteriq.entity.BrandProcessRule;
 import com.datastraw.rosteriq.entity.CoverageRequirement;
 import com.datastraw.rosteriq.entity.Employee;
 import com.datastraw.rosteriq.entity.EmployeeAssignment;
+import com.datastraw.rosteriq.entity.EmployeeAvailability;
+import com.datastraw.rosteriq.entity.EmployeeWeeklyOff;
 import com.datastraw.rosteriq.entity.OperationalProcess;
 import com.datastraw.rosteriq.entity.Pod;
 import com.datastraw.rosteriq.entity.PublicHoliday;
 import com.datastraw.rosteriq.entity.Roster;
 import com.datastraw.rosteriq.entity.RosterEntry;
 import com.datastraw.rosteriq.entity.enums.AssignmentStatus;
+import com.datastraw.rosteriq.entity.enums.AvailabilityStatus;
 import com.datastraw.rosteriq.entity.enums.BrandStatus;
 import com.datastraw.rosteriq.entity.enums.EmployeeStatus;
 import com.datastraw.rosteriq.entity.enums.HolidayPolicy;
@@ -88,8 +91,8 @@ class RosterGenerationValidationConsistencyTest {
         issues.deleteAll();
         entries.deleteAll();
         rosters.deleteAll();
+        leaves.deleteAllInBatch();
         accounts.deleteAll();
-        leaves.deleteAll();
         availabilities.deleteAll();
         weeklyOffs.deleteAll();
         coverage.deleteAll();
@@ -396,11 +399,82 @@ class RosterGenerationValidationConsistencyTest {
         var restored = rosterService.createEntry(roster.getId(),
                 new RosterDto.EntryCreateRequest(emp.getId(), brand.getId(), proc.getId(), deletedDate));
         assertThat(reloaded.getStatus()).isEqualTo(RosterStatus.VALIDATED);
+        rosterService.deleteEntry(roster.getId(), current.get(1).getId());
         rosterService.updateEntry(roster.getId(), restored.id(),
                 new RosterDto.EntryUpdateRequest(emp.getId(), brand.getId(), proc.getId(), current.get(1).getScheduledDate()));
         assertThat(reloaded.getUncoveredCount()).isOne();
         assertThat(rosterService.conflicts(roster.getId())).singleElement()
                 .satisfies(c -> assertThat(c.date()).isEqualTo(deletedDate));
+    }
+
+    @Test
+    void unavailableEmployeeStopsCountingAndCanBeReplaced() {
+        Pod pod = pods.saveAndFlush(pod());
+        Employee employee = employees.saveAndFlush(employee("original", pod));
+        Employee backup = employees.saveAndFlush(employee("backup", pod));
+        Brand brand = brands.saveAndFlush(brand());
+        OperationalProcess process = processes.saveAndFlush(process());
+        assign(employee, brand, process);
+        rule(brand, process, 1, HolidayPolicy.WORK_ON_PUBLIC_HOLIDAYS);
+        UUID rosterId = generation.generate(2026, 6, brand.getId(), null, "IN").rosterId();
+        RosterEntry original = entries.findByRosterId(rosterId).getFirst();
+        LocalDate date = original.getScheduledDate();
+
+        EmployeeAvailability change = new EmployeeAvailability();
+        change.setId(UUID.randomUUID());
+        change.setEmployee(employee);
+        change.setDate(date);
+        change.setStatus(AvailabilityStatus.UNAVAILABLE);
+        availabilities.saveAndFlush(change);
+
+        var review = rosterService.review(rosterId);
+        assertThat(review.coverage()).filteredOn(slot -> slot.date().equals(date))
+                .singleElement().satisfies(slot -> assertThat(slot.covered()).isZero());
+        assertThat(review.conflicts()).extracting(RosterDto.ConflictResponse::issueCode)
+                .containsExactlyInAnyOrder("AVAILABILITY_UNAVAILABLE", "INSUFFICIENT_COVERAGE");
+        assertThat(rosterService.replacements(rosterId, brand.getId(), process.getId(), date)).isEmpty();
+
+        assign(backup, brand, process);
+        assertThat(rosterService.replacements(rosterId, brand.getId(), process.getId(), date))
+                .extracting(RosterDto.ReplacementCandidate::id).containsExactly(backup.getId());
+        rosterService.updateEntry(rosterId, original.getId(),
+                new RosterDto.EntryUpdateRequest(backup.getId(), brand.getId(), process.getId(), date));
+        assertThat(rosterService.review(rosterId).conflicts()).isEmpty();
+    }
+
+    @Test
+    void podRosterIgnoresOtherPodsAndCoverageCanOverrideAPreference() {
+        Pod pod = pods.saveAndFlush(pod());
+        Pod otherPod = pods.saveAndFlush(pod());
+        Employee employee = employees.saveAndFlush(employee("preferred", pod));
+        Employee otherEmployee = employees.saveAndFlush(employee("other-pod", otherPod));
+        Brand brand = brands.saveAndFlush(brand());
+        Brand otherBrand = brands.saveAndFlush(brand());
+        OperationalProcess process = processes.saveAndFlush(process());
+        rule(brand, process, 1, HolidayPolicy.WORK_ON_PUBLIC_HOLIDAYS);
+        rule(otherBrand, process, 1, HolidayPolicy.WORK_ON_PUBLIC_HOLIDAYS);
+        assign(employee, brand, process);
+        assign(otherEmployee, otherBrand, process);
+
+        EmployeeWeeklyOff preference = new EmployeeWeeklyOff();
+        preference.setId(UUID.randomUUID());
+        preference.setEmployee(employee);
+        preference.setDayOfWeek(DayOfWeek.MONDAY);
+        preference.setEffectiveFrom(LocalDate.of(2026, 6, 1));
+        preference.setActive(true);
+        preference.setPreferred(true);
+        weeklyOffs.saveAndFlush(preference);
+
+        var generated = generation.generate(2026, 6, null, pod.getId(), "IN");
+        assertThat(generated.totalEntries()).isEqualTo(5);
+        assertThat(generated.uncoveredCount()).isZero();
+        assertThat(generated.issueCount()).isEqualTo(5);
+        var review = rosterService.review(generated.rosterId());
+        assertThat(review.coverage()).hasSize(5).allSatisfy(slot -> assertThat(slot.brandId()).isEqualTo(brand.getId()));
+        var validation = rosterService.validate(generated.rosterId());
+        assertThat(validation.valid()).isTrue();
+        assertThat(validation.softConflictCount()).isEqualTo(5);
+        assertThat(validation.conflicts()).allSatisfy(conflict -> assertThat(conflict.issueCode()).isEqualTo("PREFERRED_WEEKLY_OFF"));
     }
 
     @Test

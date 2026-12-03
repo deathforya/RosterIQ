@@ -49,6 +49,7 @@ import com.datastraw.rosteriq.repository.RosterIssueRepository;
 import com.datastraw.rosteriq.repository.RosterRepository;
 import com.datastraw.rosteriq.scheduling.coverage.CoveragePlanner;
 import com.datastraw.rosteriq.scheduling.engine.SchedulingFeasibilityEngine;
+import com.datastraw.rosteriq.scheduling.model.DailyAllocation;
 import com.datastraw.rosteriq.scheduling.model.SchedulingFeasibilityRequest;
 import com.datastraw.rosteriq.scheduling.model.SchedulingFeasibilityResult;
 
@@ -59,13 +60,15 @@ public class MonthlyRosterGenerationService {
     public record RosterGenerationResult(UUID rosterId, int totalEntries, int uncoveredCount, int issueCount) {
     }
 
+    private record Candidate(Employee employee, SchedulingFeasibilityResult feasibility) {}
+
     private static class Requirement {
         final Brand brand;
         final OperationalProcess process;
         final BrandProcessRule rule;
         final LocalDate date;
         final int minimumStaff;
-        final List<Employee> eligible = new ArrayList<>();
+        final List<Candidate> eligible = new ArrayList<>();
 
         Requirement(Brand brand, OperationalProcess process, BrandProcessRule rule, LocalDate date, int minimumStaff) {
             this.brand = brand;
@@ -131,17 +134,7 @@ public class MonthlyRosterGenerationService {
             throw new BusinessValidationException("Year is out of supported range");
         }
 
-        List<Roster> existing = new ArrayList<>();
-        if (brandId != null) {
-            existing.addAll(rosterRepository.findByYearAndMonthAndBrandId(year, month, brandId));
-        }
-        if (podId != null) {
-            existing.addAll(rosterRepository.findByYearAndMonthAndPodId(year, month, podId));
-        }
-        if (brandId == null && podId == null) {
-            existing.addAll(rosterRepository.findByYearAndMonth(year, month));
-        }
-        if (!existing.isEmpty()) {
+        if (rosterRepository.existsByYearAndMonthAndBrandIdAndPodId(year, month, brandId, podId)) {
             throw new BusinessValidationException("A roster already exists for the requested scope and period");
         }
 
@@ -189,6 +182,12 @@ public class MonthlyRosterGenerationService {
 
         List<CoveragePlanner.CoverageSlot> slots = CoveragePlanner.build(
                 scopedRules, firstDay, lastDay, allHolidays, region, coverageByRule);
+        if (podId != null) {
+            List<EmployeeAssignment> podAssignments = employees.stream()
+                    .flatMap(employee -> assignmentsByEmployee.getOrDefault(employee.getId(), List.of()).stream())
+                    .toList();
+            slots = CoveragePlanner.forPod(slots, podAssignments, firstDay, lastDay);
+        }
 
         List<Requirement> requirements = new ArrayList<>();
         for (CoveragePlanner.CoverageSlot slot : slots) {
@@ -218,7 +217,7 @@ public class MonthlyRosterGenerationService {
                         .build();
                 SchedulingFeasibilityResult result = engine.evaluate(request);
                 if (result.eligible()) {
-                    req.eligible.add(emp);
+                    req.eligible.add(new Candidate(emp, result));
                 }
             }
         }
@@ -250,20 +249,21 @@ public class MonthlyRosterGenerationService {
 
         List<RosterEntry> entries = new ArrayList<>();
         List<RosterIssue> issues = new ArrayList<>();
+        DailyAllocation dailyAllocation = new DailyAllocation();
         int uncoveredCount = 0;
 
         for (Requirement req : requirements) {
-            List<Employee> candidates = new ArrayList<>(req.eligible);
+            List<Candidate> candidates = new ArrayList<>(req.eligible.stream()
+                    .filter(candidate -> dailyAllocation.conflict(candidate.feasibility()).isEmpty())
+                    .toList());
             candidates.sort(Comparator
-                    .comparingInt((Employee e) -> workload.getOrDefault(e.getId(), 0))
-                    .thenComparing(e -> e.getEmployeeCode()));
+                    .comparingInt((Candidate candidate) -> candidate.feasibility().violations().size())
+                    .thenComparingInt(candidate -> workload.getOrDefault(candidate.employee().getId(), 0))
+                    .thenComparing(candidate -> candidate.employee().getEmployeeCode()));
 
             int toAssign = Math.min(req.minimumStaff, candidates.size());
-            List<Employee> chosen = new ArrayList<>();
-            for (int i = 0; i < toAssign; i++) {
-                chosen.add(candidates.get(i));
-            }
-            for (Employee emp : chosen) {
+            for (Candidate candidate : candidates.subList(0, toAssign)) {
+                Employee emp = candidate.employee();
                 RosterEntry entry = new RosterEntry();
                 entry.setId(UUID.randomUUID());
                 entry.setRoster(roster);
@@ -274,22 +274,18 @@ public class MonthlyRosterGenerationService {
                 entry.setStatus(RosterEntryStatus.SCHEDULED);
                 entries.add(entry);
                 workload.put(emp.getId(), workload.getOrDefault(emp.getId(), 0) + 1);
+                dailyAllocation.add(candidate.feasibility());
+                for (var violation : candidate.feasibility().violations()) {
+                    issues.add(issue(roster, req, violation.code(), RosterIssueSeverity.SOFT,
+                            emp.getFirstName() + " " + emp.getLastName() + ": " + violation.message()));
+                }
             }
-            if (chosen.size() < req.minimumStaff) {
+            if (toAssign < req.minimumStaff) {
                 uncoveredCount++;
-                RosterIssue issue = new RosterIssue();
-                issue.setId(UUID.randomUUID());
-                issue.setRoster(roster);
-                issue.setIssueDate(req.date);
-                issue.setBrand(req.brand);
-                issue.setOperationalProcess(req.process);
-                issue.setIssueCode("INSUFFICIENT_COVERAGE");
-                issue.setSeverity(RosterIssueSeverity.HARD);
-                issue.setMessage("Required " + req.minimumStaff + " employees for " + req.brand.getName() + "/"
-                        + req.process.getName() + " on " + req.date + " but only " + chosen.size()
-                        + " eligible employees were available.");
-                issue.setResolutionStatus(RosterIssueStatus.OPEN);
-                issues.add(issue);
+                issues.add(issue(roster, req, "INSUFFICIENT_COVERAGE", RosterIssueSeverity.HARD,
+                        "Required " + req.minimumStaff + " employees for " + req.brand.getName() + "/"
+                                + req.process.getName() + " on " + req.date + " but only " + toAssign
+                                + " eligible employees fit the shift and remaining daily capacity."));
             }
         }
 
@@ -306,6 +302,21 @@ public class MonthlyRosterGenerationService {
         rosterRepository.save(roster);
 
         return new RosterGenerationResult(roster.getId(), entries.size(), uncoveredCount, issues.size());
+    }
+
+    private RosterIssue issue(Roster roster, Requirement requirement, String code, RosterIssueSeverity severity,
+            String message) {
+        RosterIssue issue = new RosterIssue();
+        issue.setId(UUID.randomUUID());
+        issue.setRoster(roster);
+        issue.setIssueDate(requirement.date);
+        issue.setBrand(requirement.brand);
+        issue.setOperationalProcess(requirement.process);
+        issue.setIssueCode(code);
+        issue.setSeverity(severity);
+        issue.setMessage(message);
+        issue.setResolutionStatus(RosterIssueStatus.OPEN);
+        return issue;
     }
 
     private List<CoverageRequirement> coverageRequirementsFor(BrandProcessRule rule) {

@@ -2,6 +2,7 @@ package com.datastraw.rosteriq.entity;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -81,6 +82,12 @@ public class BrandProcessRule extends AbstractAuditableEntity {
     @Min(1)
     @Column(name = "default_minimum_staff", nullable = false)
     private Integer defaultMinimumStaff;
+
+    @Column(name = "shift_start")
+    private LocalTime shiftStart;
+
+    @Column(name = "shift_end")
+    private LocalTime shiftEnd;
 
     @NotNull
     @Column(name = "effective_from", nullable = false)

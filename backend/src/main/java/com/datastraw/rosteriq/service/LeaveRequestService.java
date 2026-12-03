@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.datastraw.rosteriq.entity.Employee;
 import com.datastraw.rosteriq.entity.LeaveRequest;
 import com.datastraw.rosteriq.entity.enums.LeaveStatus;
+import com.datastraw.rosteriq.entity.enums.UserRole;
 import com.datastraw.rosteriq.exception.BusinessValidationException;
 import com.datastraw.rosteriq.exception.DuplicateResourceException;
 import com.datastraw.rosteriq.dto.LeaveRequestDto.Request;
@@ -66,14 +67,16 @@ public class LeaveRequestService {
             throw new BusinessValidationException("Leave has already been reviewed");
         }
         if (target != LeaveStatus.CANCELLED) {
-            if (actor.employeeId() == null || actor.employeeId().equals(employee.getId())) {
-                throw new org.springframework.security.access.AccessDeniedException("An independent linked reviewer is required");
+            if (employee.getId().equals(actor.employeeId())
+                    || (actor.role() == UserRole.POD_LEAD && actor.employeeId() == null)) {
+                throw new org.springframework.security.access.AccessDeniedException("An independent reviewer is required");
             }
             if (target == LeaveStatus.APPROVED && !repository.findApprovedLeavesOverlappingRange(
                     employee.getId(), LeaveStatus.APPROVED, row.getStartDate(), row.getEndDate()).isEmpty()) {
                 throw new DuplicateResourceException("Approved leave overlaps this period");
             }
             row.setReviewedBy(actor.employeeId());
+            row.setReviewedByAccount(actor.accountId());
         }
         row.setStatus(target);
         return Response.from(records.flush(row));

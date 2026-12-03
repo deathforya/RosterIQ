@@ -1,6 +1,8 @@
 package com.datastraw.rosteriq.controller;
 
 import java.util.UUID;
+import java.util.List;
+import java.time.LocalDate;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -67,6 +69,27 @@ public class RosterController {
     @PostMapping("/{id}/validate")
     public RosterDto.ValidationResponse validate(@PathVariable UUID id) {
         return rosterService.validate(id);
+    }
+
+    @GetMapping("/{id}/review")
+    public RosterDto.ReviewResponse review(@PathVariable UUID id) {
+        return rosterService.review(id);
+    }
+
+    @GetMapping("/{id}/staff")
+    public List<RosterDto.EmployeeOption> staff(@PathVariable UUID id) {
+        return rosterService.staff(id);
+    }
+
+    @GetMapping("/{id}/replacements")
+    public List<RosterDto.ReplacementCandidate> replacements(@PathVariable UUID id, @RequestParam UUID brandId,
+            @RequestParam UUID processId, @RequestParam LocalDate date) {
+        return rosterService.replacements(id, brandId, processId, date);
+    }
+
+    @PostMapping("/{id}/publish")
+    public RosterDto.Response publish(@PathVariable UUID id) {
+        return rosterService.publish(id);
     }
 
     @PostMapping("/{id}/entries")
